@@ -28,10 +28,15 @@ class SettingsWindow {
     };
     enum class FeedbackKind { Hint, Info, Success, Warning, Error };
     static constexpr std::array rows{IDC_ROW_1, IDC_ROW_2, IDC_ROW_3, IDC_ROW_4};
-    static constexpr wchar_t kVersion[] = L"1.2.3";
+    static constexpr wchar_t kVersion[] = L"1.3.0";
     static constexpr int widthDip = 680;
     static constexpr int cardHeightDip = 104;
     static constexpr int cardGapDip = 8;
+    static constexpr int cardPaddingDip = 16;
+    static constexpr int gameIconDip = 44;
+    static constexpr int gameIconGapDip = 12;
+    static constexpr int launchWidthDip = 96;
+    static constexpr int titleGapDip = 10;
     static constexpr int marginDip = 24;
     static constexpr wchar_t hotProp[] = L"HoYoFPSUnlocker.Hot";
     HWND owner{};
@@ -396,14 +401,13 @@ class SettingsWindow {
                 continue;
             }
             const auto game = gameAt(row);
-            auto& profile = profiles[size_t(game)];
+            const auto& profile = profiles[size_t(game)];
             show(rows[row] + IDC_GAME_NAME, true);
             show(rows[row] + IDC_GAME_PATH, true);
             set(control(row, IDC_GAME_NAME), title(game, lang));
+            ensureIcon(game, profile.path);
             if (isRegistryGame(game)) {
                 readRegistryControls(row);
-                set(control(row, IDC_GAME_LAUNCH),label(L"启动",L"Launch"));
-                ensureIcon(game, profile.path);
                 continue;
             }
             set(control(row, IDC_GAME_PATH), profile.path);
@@ -412,7 +416,6 @@ class SettingsWindow {
             set(control(row, IDC_GAME_HINT), std::to_wstring(target) + L" FPS");
             SendMessageW(control(row, IDC_GAME_AUTO), BM_SETCHECK,
                 profile.follow ? BST_CHECKED : BST_UNCHECKED, 0);
-            ensureIcon(game, profile.path);
         }
         const bool empty = visible.empty();
         show(IDC_EMPTY_TITLE, empty);
@@ -468,10 +471,11 @@ class SettingsWindow {
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         centered = true;
     }
+    int fpsFieldWidth() const { return S(56)+S(70)+S(26); }
     void layoutFpsField(size_t row, int x, int y, bool editable) {
-        const int valueWidth=S(editable ? 38 : 70);
+        const int valueWidth=S(70);
         const int plusX=x+S(56)+valueWidth;
-        fpsFieldRects[row]={x,y,plusX+S(26),y+S(30)};
+        fpsFieldRects[row]={x,y,x+fpsFieldWidth(),y+S(30)};
         fpsFieldVisible[row]=true;
         place(control(row, IDC_GAME_FPS_LABEL),x+S(8),y+S(7),S(26),S(16));
         place(control(row, IDC_GAME_FPS_MINUS),x+S(34),y+S(1),S(22),S(28));
@@ -479,62 +483,56 @@ class SettingsWindow {
         place(control(row, IDC_GAME_FPS_VALUE),x+S(56),y+S(3),valueWidth,S(24),!editable);
         place(control(row, IDC_GAME_FPS_PLUS),plusX,y+S(1),S(22),S(28));
     }
-    void layoutRegistryRow(size_t row, const RECT& card) {
-        const int x=card.left+S(16);
-        const int right=card.right-S(16);
-        const int titleX=x+S(40);
-        iconRects[row]={x,card.top+S(10),x+S(30),card.top+S(40)};
-        place(control(row, IDC_GAME_NAME),titleX,card.top+S(14),right-titleX,S(21));
-        place(control(row, IDC_GAME_PATH),x,card.top+S(47),right-x,S(19));
-        for (int field : {IDC_GAME_BROWSE,IDC_GAME_LINK,
-                 IDC_GAME_AUTO,IDC_GAME_TOGGLE_LABEL,IDC_GAME_HINT})
-            place(control(row,field),0,0,0,0,false);
-        place(control(row, IDC_GAME_LAUNCH),x,card.top+S(69),S(74),S(30));
-        layoutFpsField(row,right-S(56)-S(70)-S(26),card.top+S(69),false);
+    int cardWidthForTitle(Game game) const {
+        return 2*S(cardPaddingDip)+S(gameIconDip)+S(gameIconGapDip)+S(launchWidthDip)+S(titleGapDip)
+            +measure(title(game,lang),fonts.cardTitle)+S(2);
     }
     void layoutRow(size_t row, const RECT& card, bool compact) {
-        const int pad = S(16);
-        const int iconSize = S(44);
+        const auto game=gameAt(row);
+        const auto& profile=profiles[size_t(game)];
+        const bool registry=isRegistryGame(game);
+        const bool follow=!registry && profile.follow;
+        const int pad = S(cardPaddingDip);
+        const int iconSize = S(gameIconDip);
         iconRects[row] = {card.left + pad, card.top + pad, card.left + pad + iconSize,
             card.top + pad + iconSize};
-        const int contentX = card.left + pad + iconSize + S(12);
+        const int contentX = card.left + pad + iconSize + S(gameIconGapDip);
         const int right = card.right - pad;
-        const int launchWidth = S(104);
+        const int launchWidth = S(launchWidthDip);
         const int launchHeight = S(30);
         const int launchX = right - launchWidth;
         const int launchY = card.top + S(11);
         place(control(row, IDC_GAME_NAME), contentX, card.top + S(12),
-            std::max(1,launchX-contentX-S(10)), S(20));
+            std::max(1,launchX-contentX-S(titleGapDip)), S(20));
         place(control(row, IDC_GAME_LAUNCH), launchX, launchY, launchWidth, launchHeight);
 
         const int pathY = card.top + S(45);
-        const int browseWidth = S(64);
+        const int browseWidth = registry ? 0 : S(64);
         place(control(row, IDC_GAME_PATH), contentX, pathY,
             std::max(S(80), right - contentX - browseWidth - S(6)), S(18));
-        place(control(row, IDC_GAME_BROWSE), right - browseWidth, card.top + S(42), browseWidth, S(24));
+        place(control(row, IDC_GAME_BROWSE), right - browseWidth, card.top + S(42), browseWidth, S(24), !registry);
 
-        const auto game=gameAt(row);
-        const auto& profile=profiles[size_t(game)];
         const int controlsX=card.left+pad;
         const int bottomY=card.top+S(71);
         const int linkWidth=S(136);
-        const int fieldWidth=S(120);
-        const int fieldX=right-fieldWidth-(compact ? 0 : linkWidth+S(10));
+        const int linkColumn=linkWidth+S(10);
+        const bool fitLinkColumn=!compact && card.right-card.left>=2*pad+linkColumn+fpsFieldWidth();
+        const int fieldX=right-fpsFieldWidth()-(fitLinkColumn ? linkColumn : 0);
         const int labelX=controlsX+S(43);
-        place(control(row, IDC_GAME_AUTO),controlsX,bottomY+S(2),S(36),S(20));
+        place(control(row, IDC_GAME_AUTO),controlsX,bottomY+S(2),S(36),S(20),!registry);
         place(control(row, IDC_GAME_TOGGLE_LABEL),labelX,bottomY,
-            std::max(1,fieldX-labelX-S(6)),S(23));
-        place(control(row, IDC_GAME_HINT),fieldX,bottomY,S(98),S(22),profile.follow);
+            std::max(1,fieldX-labelX-S(6)),S(23),!registry);
+        place(control(row, IDC_GAME_HINT),fieldX,bottomY,S(98),S(22),follow);
 
-        if (!profile.follow) {
-            layoutFpsField(row,fieldX,card.top+S(69),true);
+        if (!follow) {
+            layoutFpsField(row,fieldX,card.top+S(69),!registry);
         } else {
             fpsFieldVisible[row]=false;
             fpsFieldRects[row]={};
             for (int field : {IDC_GAME_FPS_LABEL,IDC_GAME_FPS_MINUS,IDC_GAME_FPS,IDC_GAME_FPS_VALUE,IDC_GAME_FPS_PLUS})
                 place(control(row,field),0,0,0,0,false);
         }
-        place(control(row, IDC_GAME_LINK),right-linkWidth,card.top+S(compact ? 101 : 70),linkWidth,S(26));
+        place(control(row, IDC_GAME_LINK),right-linkWidth,card.top+S(compact ? 101 : 70),linkWidth,S(26),!registry);
     }
     void scrollTo(int offset) {
         const int next=std::clamp(offset,0,scrollLimit);
@@ -574,14 +572,19 @@ class SettingsWindow {
         for (size_t row=0; row<visible.size(); ++row) {
             const bool registry=isRegistryGame(gameAt(row));
             const int rowHeight=registry ? S(cardHeightDip) : height;
-            const bool pair=registry && row+1<visible.size() && isRegistryGame(gameAt(row+1)) && width>=S(584);
-            if (pair) {
-                const int middle=(left+right-gap)/2;
-                cardRects[row]={left,contentBottom,middle,contentBottom+rowHeight};
-                cardRects[++row]={middle+gap,contentBottom,right,contentBottom+rowHeight};
-            } else {
-                cardRects[row]={left,contentBottom,right,contentBottom+rowHeight};
+            if (registry && row+1<visible.size() && isRegistryGame(gameAt(row+1))) {
+                const int available=right-left-gap;
+                const int leftWidth=cardWidthForTitle(gameAt(row));
+                const int rightWidth=cardWidthForTitle(gameAt(row+1));
+                if (leftWidth+rightWidth<=available) {
+                    const int middle=left+std::clamp(available/2,leftWidth,available-rightWidth);
+                    cardRects[row]={left,contentBottom,middle,contentBottom+rowHeight};
+                    cardRects[++row]={middle+gap,contentBottom,right,contentBottom+rowHeight};
+                    contentBottom+=rowHeight+gap;
+                    continue;
+                }
             }
+            cardRects[row]={left,contentBottom,right,contentBottom+rowHeight};
             contentBottom+=rowHeight+gap;
         }
         contentBottom+=visible.empty() ? S(156) : -gap;
@@ -639,8 +642,7 @@ class SettingsWindow {
             place(IDC_EMPTY_LOCATE, 0, 0, 0, 0, false);
             for (size_t row = 0; row < rows.size(); ++row) {
                 if (row < visible.size()) {
-                    if (isRegistryGame(gameAt(row))) layoutRegistryRow(row,cardRects[row]);
-                    else layoutRow(row,cardRects[row],compact);
+                    layoutRow(row,cardRects[row],compact);
                 } else {
                     cardRects[row] = {};
                     iconRects[row] = {};
@@ -1071,14 +1073,17 @@ class SettingsWindow {
         }
         const auto target=nextRegistryFps(game,current.values[0],direction);
         if (!target) return;
-        const auto honkai=info(game).series==Series::Honkai;
-        auto message=regionTitle(game,lang)+L"\n\nHKEY_CURRENT_USER\\"+current.branch+L"\n\n"
-            +label(L"当前帧率：",L"Current FPS: ")+std::to_wstring(current.values[0])+L" FPS";
-        if (honkai && current.values[0]!=current.values[1])
-            message+=label(L"（局内） / ",L" (in combat) / ")+std::to_wstring(current.values[1])
-                +label(L" FPS（局外）",L" FPS (outside combat)");
-        message+=label(L"\n目标帧率：",L"\nTarget FPS: ")+std::to_wstring(*target)+L" FPS";
-        if (honkai) message+=label(L"（局内和局外）",L" (in and outside combat)");
+        const auto [valueName,fields]=registryGraphics(game);
+        auto message=regionTitle(game,lang)+L"\n\n"
+            +label(L"注册表键：\n",L"Registry key:\n")+L"HKEY_CURRENT_USER\\"+current.branch+L"\n\n"
+            +label(L"值名称：\n",L"Value name:\n")+valueName
+            +label(L"\n值类型：REG_BINARY（UTF-8 JSON）\n\n将写入的 JSON 字段（当前 → 目标）",
+                   L"\nValue type: REG_BINARY (UTF-8 JSON)\n\nJSON fields (current → target)");
+        for (size_t i=0;i<fields.size();++i) {
+            message+=L"\n"+std::wstring(fields[i]);
+            if (fields.size()>1) message+=i==0 ? label(L"（局内）",L" (in combat)") : label(L"（局外）",L" (outside combat)");
+            message+=L"\n    "+std::to_wstring(current.values[i])+L" → "+std::to_wstring(*target)+L" FPS";
+        }
         if (MessageBoxW(dialog,message.c_str(),label(L"确认修改注册表",L"Confirm registry change"),
                 MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK) {
             log.write("已取消游戏注册表帧率修改");

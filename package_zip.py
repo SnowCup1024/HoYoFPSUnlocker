@@ -31,6 +31,6 @@ def pack(output, entries):
 
 
 pack(
-    root / "dist" / "HoYoFPSUnlocker-1.2.3-win-x64.zip",
+    root / "dist" / "HoYoFPSUnlocker-1.3.0-win-x64.zip",
     {f"HoYoFPSUnlocker/{name}": stage / name for name in files},
 )

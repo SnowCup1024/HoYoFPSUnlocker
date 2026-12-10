@@ -7,7 +7,17 @@ inline constexpr wchar_t honkaiGraphicsValue[]=L"GENERAL_DATA_V2_PersonalGraphic
 inline constexpr wchar_t starRailGraphicsValue[]=L"GraphicsSettings_Model_h2986158309";
 inline constexpr std::array honkaiFpsFields{L"TargetFrameRateForInLevel",L"TargetFrameRateForOthers"};
 inline constexpr std::array starRailFpsFields{L"FPS"};
-inline constexpr std::array honkaiFps{60,120,240,360,480};
+inline constexpr std::array honkaiFps{30,60,120,240,360,480};
+
+struct RegistryGraphics {
+    const wchar_t* valueName;
+    std::span<const wchar_t* const> fields;
+};
+
+inline RegistryGraphics registryGraphics(Game game) {
+    if (info(game).series==Series::StarRail) return {starRailGraphicsValue,starRailFpsFields};
+    return {honkaiGraphicsValue,honkaiFpsFields};
+}
 
 inline std::span<const int> registryFpsLevels(Game game) {
     if (info(game).series==Series::StarRail) return starRailFps;
@@ -22,9 +32,8 @@ inline std::string_view graphicsJson(std::string_view original) {
 
 // Validate the entire document, then replace only the top-level FPS tokens.
 // Unity stores this as UTF-8 REG_BINARY, sometimes with a terminal NUL.
-template<size_t count>
 inline std::optional<std::string> graphicsWithFps(const std::string& original,int fps,
-        const std::array<const wchar_t*,count>& fields) {
+        std::span<const wchar_t* const> fields) {
     const auto document=graphicsJson(original);
     if (document.empty()) return std::nullopt;
     const auto first=size_t(document.data()-original.data());
@@ -38,7 +47,7 @@ inline std::optional<std::string> graphicsWithFps(const std::string& original,in
     }
 
     struct Span { size_t first{},length{}; };
-    std::array<Span,count> replacements{};
+    std::vector<Span> replacements(fields.size());
     std::vector<size_t> order;
     auto skipSpace=[&](size_t i) { return original.find_first_not_of(" \t\r\n",i); };
     auto stringEnd=[&](size_t i) {
@@ -111,11 +120,7 @@ inline RegistryFps readRegistryFps(Game game,HKEY user=HKEY_CURRENT_USER) {
     const auto paths=graphicsRegistryPaths(game);
     RegistryFps current;
     current.branch=paths.primary;
-    const bool starRail=info(game).series==Series::StarRail;
-    const auto value=starRail?starRailGraphicsValue:honkaiGraphicsValue;
-    const std::span<const wchar_t* const> fields=starRail
-        ? std::span<const wchar_t* const>(starRailFpsFields)
-        : std::span<const wchar_t* const>(honkaiFpsFields);
+    const auto [value,fields]=registryGraphics(game);
     for (const auto& branch:{paths.primary,paths.alternate}) {
         if (branch.empty()) continue;
         HKEY raw{};
@@ -166,8 +171,7 @@ inline GraphicsResult setRegistryFps(Game game,int fps,HKEY user=HKEY_CURRENT_US
     if (current.result!=GraphicsResult::Applied) return current.result;
     if (confirmed && (current.branch!=confirmed->branch || current.data!=confirmed->data))
         return GraphicsResult::ChangedSettings;
-    const bool starRail=info(game).series==Series::StarRail;
-    const auto value=starRail?starRailGraphicsValue:honkaiGraphicsValue;
+    const auto [value,fields]=registryGraphics(game);
     HKEY raw{};
     auto status=RegOpenKeyExW(user,current.branch.c_str(),0,KEY_QUERY_VALUE|KEY_SET_VALUE,&raw);
     if (status==ERROR_FILE_NOT_FOUND || status==ERROR_PATH_NOT_FOUND) return GraphicsResult::MissingSettings;
@@ -179,8 +183,7 @@ inline GraphicsResult setRegistryFps(Game game,int fps,HKEY user=HKEY_CURRENT_US
     if (original!=current.data) return GraphicsResult::ChangedSettings;
     std::optional<std::string> updated;
     try {
-        updated=starRail ? graphicsWithFps(original,fps,starRailFpsFields)
-                         : graphicsWithFps(original,fps,honkaiFpsFields);
+        updated=graphicsWithFps(original,fps,fields);
     }
     catch (const winrt::hresult_error&) { return GraphicsResult::InvalidSettings; }
     if (!updated) return GraphicsResult::InvalidSettings;
