@@ -33,6 +33,13 @@ EXE 同目录的 `log/` 保存最近 10 次启动器运行的 UTF-8 文本日志
 
 运行 `build.cmd test` 可验证国服识别、配置、快捷方式、托盘菜单、刷新率和日志轮换。关闭正在运行的正式版后，可运行 `python tests/smoke.py` 从发布 ZIP 启动被动监视模式并检查日志。测试使用临时安装样本。
 
+## 上游项目与致谢
+
+- 原神模块借鉴了 34736384 的 `UnlockerStub`，并将帧率控制逻辑适配到本工具。 [34736384/genshin-fps-unlock](https://github.com/34736384/genshin-fps-unlock)
+- 星布谷地模块的帧率定位与写入逻辑移植自 AizawaHikaru233 项目的 `Service/MemoryService.cs`。 [AizawaHikaru233/PetitPlanet_fps_unlock](https://github.com/AizawaHikaru233/PetitPlanet_fps_unlock)
+
+感谢两位项目维护者及上游贡献者。
+
 ## 许可证
 
-项目采用 MIT 许可证。两个 ZIP 均包含 `LICENSE`，其中保留项目与上游版权声明。上游原始许可证位于 `licenses/`。
+项目采用 MIT 许可证。运行包和仓库源码均附有 [LICENSE](LICENSE)，包含项目与上游的版权声明。 [原神上游许可证](licenses/Genshin.txt) · [星布谷地上游许可证](licenses/PetitPlanet.txt)
