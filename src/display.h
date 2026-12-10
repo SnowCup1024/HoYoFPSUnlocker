@@ -41,10 +41,13 @@ struct DisplayTarget {
     int lastHz=60;
 
     int resolve(Game game,int configured,HMONITOR monitor,ULONGLONG now,int (*readHz)(HMONITOR)=monitorHz) {
-        if (configured) { nextQuery=0; return configured; }
+        if (configured || !allowsRefreshRate(game)) {
+            nextQuery=0;
+            return normalizeFps(game,configured);
+        }
         if (monitor && (monitor!=lastMonitor || now>=nextQuery)) {
             int hz=readHz(monitor);
-            if (validFps(game,hz)) lastHz=hz;
+            if (hz>0) lastHz=std::clamp(hz,minimumFps,maximumFps);
             lastMonitor=monitor;
             nextQuery=now+5000;
         }

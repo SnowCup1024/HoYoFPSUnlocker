@@ -77,7 +77,8 @@ DWORD WINAPI worker(void* module) {
 extern "C" __declspec(dllexport) LRESULT CALLBACK FpsHook(int code, WPARAM wp, LPARAM lp) {
     if (code>=0 && InterlockedCompareExchange(&running,1,0)==0) {
         HMODULE module{};
-        if (gameFile(Game::Genshin,processPath(GetCurrentProcess())) &&
+        const auto image=processPath(GetCurrentProcess());
+        if ((gameFile(Game::Genshin,image) || gameFile(Game::GenshinGlobal,image)) &&
             GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,reinterpret_cast<LPCWSTR>(&worker),&module)) {
             Handle thread(CreateThread(nullptr,0,worker,module,0,nullptr));
             if (!thread) { FreeLibrary(module); InterlockedExchange(&running,0); }

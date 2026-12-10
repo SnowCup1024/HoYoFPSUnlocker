@@ -1,25 +1,33 @@
 # HoYoFPSUnlocker
 
-适用于 Windows x64 的帧率工具，支持原神国服和星布谷地国服。
-
+适用于 Windows x64 的二次元游戏帧率解锁工具。
 ## 快速配置
 
-从 GitHub Releases 下载运行包，解压到固定目录，再双击已安装游戏对应的脚本。 [下载 Windows x64 运行包](https://github.com/SnowCup1024/HoYoFPSUnlocker/releases/latest/download/HoYoFPSUnlocker-win-x64.zip)
+解压运行包，进入 HoYoFPSUnlocker 文件夹并双击 `HoYoFPSUnlocker.exe`。程序在后台运行。右键托盘图标选择「设置」打开窗口。国服和国际服标签页只显示已验证安装的游戏，可调整目标帧率、保存配置、启动游戏或创建桌面快捷方式。安装新游戏后可点击「重新检测」，也可通过「选择游戏」手动定位程序。设置窗口会跟随系统深色/浅色主题，并支持高 DPI 显示。
 
-| 游戏 | 快速配置 | 启动参数 |
+| 游戏 | 国服启动参数 | 国际服启动参数 |
 | --- | --- | --- |
-| 原神国服 | `原神.快速配置.bat` | `-genshinImpact` |
-| 星布谷地国服 | `星布谷地.快速配置.bat` | `-petitplanet` |
+| 原神 | `-genshinImpact` | `-genshinImpactGlobal` |
+| 星布谷地 | `-petitplanet` | `-petitplanetGlobal` |
+| 崩坏：星穹铁道 | `-honkaiStarRail` | `-honkaiStarRailGlobal` |
+| 崩坏3 | `-honkaiImpact3rd` | `-honkaiImpact3rdGlobal` |
 
-脚本读取对应游戏的国服安装位置，补全 `Config.json`，并用游戏图标创建带 `【FPS解锁】` 的桌面快捷方式。同名文件已存在时，从 ` (2)` 开始追加序号。
+对应地区的米哈游启动器或 HoYoPlay 会提供安装路径。也可以手动浏览选择游戏程序。星布谷地、崩坏：星穹铁道和崩坏3的国服与国际服 EXE 同名，工具会用启动器登记或安装目录中的游戏标识核对地区。崩坏3国际服对应 HoYoPlay 的 `bh3_global` 客户端。
 
-原神也可以在 `Config.json` 中填写国服 `YuanShen.exe` 的完整路径。星布谷地使用国服启动器登记的 `PetitPlanet.exe` 路径来确认客户端区域。国际服配置不会被接管。
-
-用快捷方式可以直接启动游戏。双击 EXE 会监视已配置的游戏，两款都没有有效配置时会打开 JSON。右键托盘可启动游戏、编辑配置或退出工具。
+托盘启动项和快捷方式用简体中文游戏名标识国服，用英文游戏名标识国际服。快捷方式使用游戏图标，并带有 `【FPS解锁】` 后缀。同名文件已存在时，从 ` (2)` 开始追加序号。已有的国服快捷方式和 `Config.json` 可以继续使用。关闭设置窗口后程序留在托盘。右键托盘可启动已配置的游戏、打开设置或退出。
 
 ## 帧率设置
 
-默认 `"fps": 0`，跟随各游戏窗口所在显示器的当前刷新率，小数刷新率四舍五入。窗口出现前读取主显示器。若暂时无法读取，就沿用最近一次有效读数，首次读取失败时使用 60 FPS。固定帧率范围为原神 10–1000，星布谷地 1–1000。
+| 游戏 | 默认 | 可选帧率 |
+| --- | --- | --- |
+| 原神 | 120 FPS | 60–480 FPS，也可跟随刷新率 |
+| 星布谷地 | 跟随刷新率 | 60–480 FPS |
+| 崩坏：星穹铁道 | 120 FPS | 30、60、120 FPS |
+| 崩坏3 | 跟随刷新率 | 60–480 FPS，战斗内外使用同一个值 |
+
+跟随刷新率时，原神和星布谷地读取游戏窗口所在显示器，崩坏3读取启动前的主显示器。读数限制在 60–480 FPS 内。原神旧配置里的零值会迁移到 120 FPS，已有固定帧率按新范围调整。
+
+崩坏：星穹铁道和崩坏3从本工具启动时，会在游戏启动前更新当前用户的画质设置。已在运行的客户端需要退出再启动。首次缺少画质设置时，可以在游戏中调整并保存一次画质设置后退出。
 
 ## 运行日志
 
@@ -29,17 +37,19 @@ EXE 同目录的 `log/` 保存最近 10 次启动器运行的 UTF-8 文本日志
 
 ## 构建与验证
 
-安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在源码目录运行 `build.cmd` 生成运行包和源码包，构建文件位于 `build/`。
+安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在源码目录运行 `build.cmd` 生成 `dist/HoYoFPSUnlocker-1.2.0-win-x64.zip`，构建文件位于 `build/`。
 
-运行 `build.cmd test` 可验证国服识别、配置、快捷方式、托盘菜单、刷新率和日志轮换。关闭正在运行的正式版后，可运行 `python tests/smoke.py` 从发布 ZIP 启动被动监视模式并检查日志。测试使用临时安装样本。
+运行 `build.cmd test` 可验证安装识别、配置迁移、快捷方式、双语界面、注册表帧率设置和日志轮换。测试使用临时安装样本。
 
 ## 上游项目与致谢
 
 - 原神模块借鉴了 34736384 的 `UnlockerStub`，并将帧率控制逻辑适配到本工具。 [34736384/genshin-fps-unlock](https://github.com/34736384/genshin-fps-unlock)
 - 星布谷地模块的帧率定位与写入逻辑移植自 AizawaHikaru233 项目的 `Service/MemoryService.cs`。 [AizawaHikaru233/PetitPlanet_fps_unlock](https://github.com/AizawaHikaru233/PetitPlanet_fps_unlock)
+- 崩坏：星穹铁道的注册表位置及帧率字段参考了双服公开实现和 PCGamingWiki。 [StarRailUnlock120](https://github.com/EtherealAO/StarRailUnlock120/blob/master/Program.cs) · [PCGamingWiki](https://www.pcgamingwiki.com/wiki/Honkai%3A_Star_Rail#High_frame_rate)
+- 崩坏3的注册表格式和两个帧率字段参考了公开的国服教程及 Collapse Launcher 的设置定义。 [国服设置教程](https://www.bilibili.com/opus/296020364496028412) · [CollapseLauncher/Collapse](https://github.com/CollapseLauncher/Collapse)
 
 感谢两位项目维护者及上游贡献者。
 
 ## 许可证
 
-项目采用 MIT 许可证。运行包和仓库源码均附有 [LICENSE](LICENSE)，包含项目与上游的版权声明。 [原神上游许可证](licenses/Genshin.txt) · [星布谷地上游许可证](licenses/PetitPlanet.txt)
+项目采用 MIT 许可证。仓库保留 [LICENSE](LICENSE) 和上游版权声明，许可文本也嵌入在 EXE 和 DLL 的资源中。 [原神上游许可证](licenses/Genshin.txt) · [星布谷地上游许可证](licenses/PetitPlanet.txt)

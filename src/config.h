@@ -6,6 +6,7 @@
 #include <sstream>
 #include <vector>
 #include <stdexcept>
+#include <climits>
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
@@ -19,7 +20,10 @@ inline bool installed(Game g,const fs::path& path) {
 struct Config {
     json::JsonObject root;
     static Config blank() {
-        return {json::JsonObject::Parse(LR"({"genshinImpact":{"path":"","fps":0},"petitplanet":{"path":"","fps":0}})")};
+        Config config;
+        config.root.SetNamedValue(L"schemaVersion",json::JsonValue::CreateNumberValue(1));
+        for (auto game:games) config.fillMissing(game);
+        return config;
     }
     static Config load(const fs::path& path,bool allowEmpty=false) {
         std::ifstream file(path,std::ios::binary);
@@ -27,15 +31,40 @@ struct Config {
         std::ostringstream bytes; bytes<<file.rdbuf();
         auto data=bytes.str();
         if (data.starts_with("\xef\xbb\xbf")) data.erase(0,3);
-        if (allowEmpty && data.find_first_not_of(" \r\n\t")==std::string::npos) return {json::JsonObject()};
-        return {json::JsonObject::Parse(winrt::to_hstring(data))};
+        if (allowEmpty && data.find_first_not_of(" \r\n\t")==std::string::npos) return blank();
+        Config cfg{json::JsonObject::Parse(winrt::to_hstring(data))};
+        if (!cfg.root.HasKey(L"schemaVersion")) {
+            // Older versions used zero as the default for both Genshin profiles.
+            for (auto game:{Game::Genshin,Game::GenshinGlobal}) {
+                if (!cfg.root.HasKey(key(game))) continue;
+                auto value=cfg.root.Lookup(key(game));
+                if (value.ValueType()!=json::JsonValueType::Object) continue;
+                auto item=value.GetObject();
+                if (item.GetNamedNumber(L"fps",-1)==0)
+                    item.SetNamedValue(L"fps",json::JsonValue::CreateNumberValue(defaultFps(game)));
+            }
+            cfg.root.SetNamedValue(L"schemaVersion",json::JsonValue::CreateNumberValue(1));
+        }
+        return cfg;
     }
     Entry get(Game g) const {
+        const auto obj=root.HasKey(key(g)) ? root.GetNamedObject(key(g)) : json::JsonObject();
+        auto n=obj.GetNamedNumber(L"fps",defaultFps(g));
+        if (!(n>=0 && n<=INT_MAX) || n!=int(n)) throw std::runtime_error("fps");
+        auto path=fs::path(obj.HasKey(L"path") ? std::wstring(obj.GetNamedString(L"path")) : L"").lexically_normal();
+        return {path.make_preferred(),normalizeFps(g,int(n))};
+    }
+    Language language() const {
+        return root.GetNamedString(L"language",L"zh-CN")==L"en" ? Language::English : Language::Chinese;
+    }
+    void setLanguage(Language lang) {
+        root.SetNamedValue(L"language",json::JsonValue::CreateStringValue(tr(lang,L"zh-CN",L"en")));
+    }
+    void set(Game g,const Entry& entry) {
+        fillMissing(g);
         auto obj=root.GetNamedObject(key(g));
-        auto n=obj.GetNamedNumber(L"fps");
-        if (!(n>=0 && n<=1000) || n!=int(n) || (n!=0 && !validFps(g,int(n)))) throw std::runtime_error("fps");
-        auto path=fs::path(std::wstring(obj.GetNamedString(L"path"))).lexically_normal();
-        return {path.make_preferred(),int(n)};
+        obj.SetNamedValue(L"path",json::JsonValue::CreateStringValue(entry.path.wstring()));
+        obj.SetNamedValue(L"fps",json::JsonValue::CreateNumberValue(entry.fps));
     }
     bool fillMissing(Game g) {
         bool changed=false;
@@ -47,7 +76,7 @@ struct Config {
             item.SetNamedValue(L"path",json::JsonValue::CreateStringValue(L"")); changed=true;
         }
         if (!item.HasKey(L"fps") || item.Lookup(L"fps").ValueType()==json::JsonValueType::Null) {
-            item.SetNamedValue(L"fps",json::JsonValue::CreateNumberValue(0)); changed=true;
+            item.SetNamedValue(L"fps",json::JsonValue::CreateNumberValue(defaultFps(g))); changed=true;
         }
         return changed;
     }
@@ -79,19 +108,56 @@ inline fs::path regPath(HKEY installs,const std::wstring& keyPath,const wchar_t*
     if (RegGetValueW(installs,keyPath.c_str(),L"GameInstallPath",RRF_RT_REG_SZ|RRF_RT_REG_EXPAND_SZ,nullptr,value.data(),&bytes)) return {};
     return (fs::path(value.c_str())/exe).lexically_normal();
 }
+struct GameRegistryPaths { std::wstring primary, alternate; };
+
+inline GameRegistryPaths graphicsRegistryPaths(Game game) {
+    const auto& spec=info(game);
+    const auto mihoyo=std::wstring(L"Software\\miHoYo\\");
+    if (!spec.global) return {mihoyo+spec.chinese,{}};
+    if (spec.series==Series::StarRail)
+        return {L"Software\\Cognosphere\\Star Rail",{}};
+    if (spec.series==Series::Petit)
+        return {mihoyo+L"PetitPlanet",{}};
+    return {mihoyo+spec.english,{}};
+}
+
 inline fs::path discover(Game g,HKEY installs) {
-    auto path=g==Game::Genshin
-        ? regPath(installs,L"Software\\miHoYo\\HYP\\1_1\\hk4e_cn",L"YuanShen.exe")
-        : regPath(installs,L"Software\\miHoYo\\HYP\\1_1\\hyg_cn",L"PetitPlanet.exe");
-    return installed(g,path)?path:fs::path{};
+    const auto& spec=info(g);
+    auto root=std::wstring(L"Software\\")+(spec.global?L"Cognosphere":L"miHoYo")+L"\\HYP\\";
+    for (auto version:{L"1_1\\",L"1_0\\"}) {
+        auto path=regPath(installs,root+version+spec.business,spec.exe);
+        if (installed(g,path)) return path;
+    }
+    const auto paths=graphicsRegistryPaths(g);
+    for (const auto& branch:{paths.primary,paths.alternate}) {
+        if (branch.empty()) continue;
+        auto path=regPath(installs,branch,spec.exe);
+        if (installed(g,path)) return path;
+    }
+    return {};
 }
 inline bool supportedInstallation(Game game,const fs::path& path,HKEY installs=HKEY_CURRENT_USER) {
     if (!installed(game,path)) return false;
-    if (game==Game::Genshin) return true;
-    // Petit Planet's executable name alone does not identify the region.
+    if (info(game).series==Series::Genshin) return true;
+    // The executable names are shared. Reject paths assigned to the other region,
+    // even if the same directory was also registered for this region.
     auto registered=discover(game,installs);
+    auto other=otherRegion(game);
+    auto otherPath=discover(other,installs);
     std::error_code error;
-    return !registered.empty() && fs::equivalent(path,registered,error);
+    if (!otherPath.empty() && fs::equivalent(path,otherPath,error)) return false;
+    const bool registeredHere=!registered.empty() && fs::equivalent(path,registered,error);
+
+    // The official launcher also records the business ID in the game's config.ini.
+    // This lets Browse validate a moved installation before re-registering it.
+    const auto metadata=path.parent_path()/L"config.ini";
+    if (!fs::is_regular_file(metadata,error)) return registeredHere;
+    wchar_t uapc[4096]{};
+    auto length=GetPrivateProfileStringW(L"General",L"uapc",L"",uapc,DWORD(std::size(uapc)),metadata.c_str());
+    json::JsonObject settings;
+    if (!length || length>=std::size(uapc)-1 || !json::JsonObject::TryParse(uapc,settings)) return registeredHere;
+    if (settings.HasKey(info(other).business)) return false;
+    return registeredHere || settings.HasKey(info(game).business);
 }
 inline void shortcut(const fs::path& desktop,const fs::path& tool,Game game,const fs::path& image) {
     using Microsoft::WRL::ComPtr;
@@ -117,7 +183,10 @@ inline void shortcut(const fs::path& desktop,const fs::path& tool,Game game,cons
     struct TempFile { const wchar_t* path; ~TempFile(){ DeleteFileW(path); } } temporary{temp};
     winrt::check_hresult(persist->Save(temp,FALSE));
     for (unsigned i=1;;++i) {
-        std::wstring name=std::wstring(title(game))+L"【FPS解锁】";
+        std::wstring name=clientTitle(game);
+        // Windows filenames cannot contain the colon in the English Star Rail title.
+        std::erase(name,L':');
+        name+=L"【FPS解锁】";
         if (i>1) name+=L" ("+std::to_wstring(i)+L")";
         auto p=desktop/(name+L".lnk");
         bool occupied=fs::exists(p) || fs::exists(desktop/name) || fs::exists(desktop/(name+L".url"));

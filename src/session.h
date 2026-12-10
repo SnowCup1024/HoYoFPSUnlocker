@@ -50,6 +50,7 @@ inline HWND gameWindow(DWORD pid) {
 struct Unload { void operator()(HINSTANCE h) const { if(h) FreeLibrary(h); } };
 using Library=std::unique_ptr<HINSTANCE__,Unload>;
 inline int runAdapter(Game g,DWORD pid,DWORD parent) {
+    if (isRegistryGame(g)) return 2;
     Handle owner(OpenProcess(accessToWatch,FALSE,parent));
     Handle process(OpenProcess(accessToWatch,FALSE,pid));
     if (!owner || !process || !same(processPath(owner.get()).wstring(),processPath(GetCurrentProcess()).wstring()) ||
@@ -68,10 +69,10 @@ inline int runAdapter(Game g,DWORD pid,DWORD parent) {
         Sleep(300);
     }
     if (!active()) return 0;
-    auto dll=baseDir()/(g==Game::Genshin?L"GenshinImpact.FPSUnlocker.dll":L"PetitPlanet.FPSUnlocker.dll");
+    auto dll=baseDir()/(info(g).series==Series::Genshin?L"GenshinImpact.FPSUnlocker.dll":L"PetitPlanet.FPSUnlocker.dll");
     Library library(LoadLibraryExW(dll.c_str(),nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32|LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR));
     if (!library) return 6;
-    if (g==Game::Petit) {
+    if (info(g).series==Series::Petit) {
         using Adapter=int(WINAPI*)(DWORD,Shared*,HANDLE);
         auto entry=reinterpret_cast<Adapter>(GetProcAddress(library.get(),"MaintainPetitFPS"));
         return entry?entry(pid,state,owner.get()):6;

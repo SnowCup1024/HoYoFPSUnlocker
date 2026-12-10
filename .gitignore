@@ -1,6 +1,8 @@
 build/
+/dist/
 /log/
 /HoYoFPSUnlocker-source.zip
 /HoYoFPSUnlocker-win-x64.zip
+/HoYoFPSUnlocker-*-win-x64.zip
 /HoYoFPSUnlocker-*.zip.tmp
 __pycache__/
