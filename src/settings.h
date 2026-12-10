@@ -7,6 +7,7 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <commoncontrols.h>
+#include <cwchar>
 #include <optional>
 #include <vector>
 
@@ -14,16 +15,15 @@
 // child controls.  The modern look comes from owner-draw buttons, a painted
 // card background and DirectWrite-quality typography supplied by GDI/GDI+.
 class SettingsWindow {
-    struct Draft {
+    struct GameSettings {
         std::wstring path;
-        std::wstring fps = L"120";
+        int fps = fallbackFps;
         bool follow = true;
-        bool dirty = false;
         bool installed = false;
     };
     enum class FeedbackKind { Hint, Info, Success, Warning, Error };
     static constexpr std::array rows{IDC_ROW_1, IDC_ROW_2, IDC_ROW_3, IDC_ROW_4};
-    static constexpr wchar_t kVersion[] = L"1.2.0";
+    static constexpr wchar_t kVersion[] = L"1.2.1";
     static constexpr int widthDip = 680;
     static constexpr int cardHeightDip = 104;
     static constexpr int cardGapDip = 8;
@@ -39,7 +39,7 @@ class SettingsWindow {
     UINT configChangedMessage{};
     Language lang = Language::Chinese;
     unsigned region = 0;
-    std::array<Draft, games.size()> drafts;
+    std::array<GameSettings, games.size()> profiles;
     std::vector<Game> visible;
     ui::Palette palette{};
     ui::Fonts fonts{};
@@ -108,18 +108,15 @@ class SettingsWindow {
         ReleaseDC(dialog, dc);
         return size.cx;
     }
-    bool dirty() const {
-        return std::ranges::any_of(drafts, [](const Draft& d) { return d.installed && d.dirty; });
-    }
     int countFor(bool global) const {
         return int(std::ranges::count_if(games, [&](Game game) {
-            return info(game).global == global && drafts[size_t(game)].installed;
+            return info(game).global == global && profiles[size_t(game)].installed;
         }));
     }
     static bool isRowId(int id, size_t& row, int& field) {
         for (size_t r = 0; r < rows.size(); ++r) {
             const int offset = id - rows[r];
-            if (offset >= 0 && offset <= IDC_GAME_TOGGLE_LABEL) {
+            if (offset >= 0 && offset <= IDC_GAME_FPS_VALUE) {
                 row = r;
                 field = offset;
                 return true;
@@ -163,17 +160,16 @@ class SettingsWindow {
         setFont(IDC_FEEDBACK, fonts.body);
         setFont(IDC_RESCAN, fonts.buttonSmall);
         setFont(IDC_LOCATE, fonts.buttonSmall);
-        setFont(IDC_SAVE, fonts.button);
         for (size_t r = 0; r < rows.size(); ++r) {
             setFont(rows[r] + IDC_GAME_NAME, fonts.cardTitle);
             setFont(rows[r] + IDC_GAME_PATH, fonts.smallFont);
             setFont(rows[r] + IDC_GAME_BROWSE, fonts.buttonSmall);
             setFont(rows[r] + IDC_GAME_AUTO, fonts.body);
             setFont(rows[r] + IDC_GAME_FPS, fonts.fps);
+            setFont(rows[r] + IDC_GAME_FPS_VALUE, fonts.fps);
             setFont(rows[r] + IDC_GAME_FPS_LABEL, fonts.smallStrongFont);
             setFont(rows[r] + IDC_GAME_LAUNCH, fonts.button);
             setFont(rows[r] + IDC_GAME_LINK, fonts.buttonSmall);
-            setFont(rows[r] + IDC_GAME_STATUS, fonts.smallFont);
             setFont(rows[r] + IDC_GAME_FPS_MINUS, fonts.bodyStrong);
             setFont(rows[r] + IDC_GAME_FPS_PLUS, fonts.bodyStrong);
             setFont(rows[r] + IDC_GAME_HINT, fonts.smallFont);
@@ -239,9 +235,6 @@ class SettingsWindow {
     std::wstring defaultHint() const {
         return label(L"关闭窗口后程序会留在托盘", L"The app stays in the tray after closing.");
     }
-    std::wstring dirtyHint() const {
-        return label(L"有未保存的更改", L"Unsaved changes");
-    }
     void refreshFooter() {
         if (!dialog) return;
         std::wstring value;
@@ -251,17 +244,10 @@ class SettingsWindow {
             kind = feedbackKind;
         } else {
             feedbackMessage.clear();
-            if (dirty()) {
-                value = dirtyHint();
-                kind = FeedbackKind::Warning;
-            } else {
-                value = defaultHint();
-                kind = FeedbackKind::Hint;
-            }
+            value = defaultHint();
         }
         shownFeedbackKind = kind;
         set(IDC_FEEDBACK, value);
-        EnableWindow(GetDlgItem(dialog, IDC_SAVE), dirty());
         if (auto field = GetDlgItem(dialog, IDC_FEEDBACK))
             InvalidateRect(field, nullptr, TRUE);
     }
@@ -277,65 +263,81 @@ class SettingsWindow {
     }
 
     // ---------------------------------------------------------------- data
-    void readDrafts() {
-        Config cfg;
+    void readProfiles() {
         try {
-            cfg = fs::exists(file) ? Config::load(file, true) : Config::blank();
-            lang = cfg.language();
-        } catch (...) {
-            feedback(label(L"Config.json 无法读取。请修复文件后重新打开程序。",
-                           L"Config.json could not be read. Repair it, then reopen the app."),
-                FeedbackKind::Error);
-        }
-        for (auto game : games) {
-            auto& draft = drafts[size_t(game)];
-            try {
-                const auto entry = cfg.get(game);
-                draft.path = entry.path.wstring();
-                draft.follow = entry.fps == 0;
-                if (entry.fps) {
-                    draft.follow = false;
-                    draft.fps = std::to_wstring(entry.fps);
+            const auto config = fs::exists(file) ? Config::load(file, true) : Config::blank();
+            lang = config.language();
+            for (auto game : games) {
+                auto& profile = profiles[size_t(game)];
+                try {
+                    const auto entry = config.get(game);
+                    profile.path = entry.path.wstring();
+                    profile.follow = entry.fps == 0;
+                    if (entry.fps) profile.fps = entry.fps;
+                } catch (...) {
+                    // Keep the remaining profiles available when one value is invalid.
                 }
-            } catch (...) {}
+            }
+        } catch (...) {
+            feedback(label(L"无法读取 Config.json，请检查文件格式。",
+                           L"Could not read Config.json. Check the file format."), FeedbackKind::Error);
         }
+    }
+    static Entry configEntry(const GameSettings& profile) {
+        return {fs::path(profile.path), profile.follow ? 0 : profile.fps};
+    }
+    template<class Edit>
+    bool persist(Edit&& edit) {
+        try {
+            Config::update(file, edit);
+            if (owner) PostMessageW(owner, configChangedMessage, 0, 0);
+            return true;
+        } catch (const winrt::hresult_error& error) {
+            log.write("配置更新失败", error.code().value);
+        } catch (const std::exception& error) {
+            log.write(error.what());
+        }
+        feedback(label(L"无法更新 Config.json，请检查文件格式和写入权限。",
+                       L"Could not update Config.json. Check its format and write permissions."),
+            FeedbackKind::Error);
+        return false;
+    }
+    bool updateProfile(Game game,GameSettings next) {
+        if (!persist([&](Config& config){
+                config.set(game,configEntry(next));
+                return true;
+            })) return false;
+        profiles[size_t(game)] = std::move(next);
+        return true;
     }
     void scan() {
+        std::array<std::optional<fs::path>, games.size()> detected;
+        bool changed = false;
         for (auto game : games) {
-            auto& draft = drafts[size_t(game)];
-            draft.installed = supportedInstallation(game, draft.path, installations);
-            if (draft.installed) continue;
-            const auto found = discover(game, installations);
-            if (supportedInstallation(game, found, installations)) {
-                draft.path = found.wstring();
-                draft.installed = true;
-                draft.dirty = true;
-            }
+            auto& profile = profiles[size_t(game)];
+            profile.installed = supportedInstallation(game, profile.path, installations);
+            if (profile.installed) continue;
+            auto found = discover(game, installations);
+            if (!supportedInstallation(game,found,installations)) continue;
+            detected[size_t(game)] = std::move(found);
+            changed = true;
         }
-    }
-    void updateStatus(size_t row) {
-        if (row >= visible.size()) return;
-        const auto& draft = drafts[size_t(gameAt(row))];
-        set(control(row, IDC_GAME_STATUS),
-            (draft.dirty ? L"\u25CF " : L"\u25CF ") +
-                std::wstring(label(draft.dirty ? L"未保存" : L"已配置",
-                    draft.dirty ? L"Unsaved" : L"Configured")));
-        if (auto status = control(row, IDC_GAME_STATUS))
-            InvalidateRect(status, nullptr, TRUE);
-    }
-    void capture(size_t row) {
-        if (row >= visible.size()) return;
-        auto& draft = drafts[size_t(gameAt(row))];
-        const auto fps = text(control(row, IDC_GAME_FPS));
-        if (fps != draft.fps) {
-            draft.fps = fps;
-            draft.dirty = true;
-            updateStatus(row);
-            refreshFooter();
+        if (!changed || !persist([&](Config& config){
+                for (auto game : games) {
+                    const auto& path = detected[size_t(game)];
+                    if (!path) continue;
+                    auto entry = config.get(game);
+                    if (supportedInstallation(game,entry.path,installations)) continue;
+                    entry.path = *path;
+                    config.set(game,entry);
+                }
+                return true;
+            })) return;
+        readProfiles();
+        for (auto game : games) {
+            auto& profile = profiles[size_t(game)];
+            profile.installed = supportedInstallation(game,profile.path,installations);
         }
-    }
-    void captureRows() {
-        for (size_t row = 0; row < visible.size(); ++row) capture(row);
     }
 
     // ---------------------------------------------------------------- text
@@ -352,7 +354,6 @@ class SettingsWindow {
         set(IDC_EMPTY_LOCATE, label(L"选择游戏程序…", L"Locate game…"));
         set(IDC_RESCAN, label(L"重新检测", L"Rescan"));
         set(IDC_LOCATE, label(L"选择游戏…", L"Locate…"));
-        set(IDC_SAVE, label(L"保存更改", L"Save changes"));
         for (size_t row = 0; row < rows.size(); ++row) {
             SendMessageW(control(row, IDC_GAME_BROWSE), WM_SETTEXT, 0,
                 reinterpret_cast<LPARAM>(label(L"更换路径", L"Change")));
@@ -371,7 +372,7 @@ class SettingsWindow {
         rendering = true;
         visible.clear();
         for (auto game : games)
-            if (info(game).global == bool(region) && drafts[size_t(game)].installed)
+            if (info(game).global == bool(region) && profiles[size_t(game)].installed)
                 visible.push_back(game);
         localize();
         int hz = monitorHz(MonitorFromWindow(dialog, MONITOR_DEFAULTTONEAREST));
@@ -382,25 +383,20 @@ class SettingsWindow {
                 continue;
             }
             const auto game = gameAt(row);
-            auto& draft = drafts[size_t(game)];
+            auto& profile = profiles[size_t(game)];
             show(rows[row] + IDC_GAME_NAME, true);
             show(rows[row] + IDC_GAME_PATH, true);
             show(rows[row] + IDC_GAME_BROWSE, true);
             show(rows[row] + IDC_GAME_LAUNCH, true);
             show(rows[row] + IDC_GAME_LINK, true);
-            show(rows[row] + IDC_GAME_STATUS, true);
             set(control(row, IDC_GAME_NAME), title(game, lang));
-            set(control(row, IDC_GAME_PATH), draft.path);
-            const auto field = control(row, IDC_GAME_FPS);
-            SendMessageW(field, EM_SETREADONLY, !allowsRefreshRate(game), 0);
-            set(field, draft.fps);
-            updateFpsButtons(row);
+            set(control(row, IDC_GAME_PATH), profile.path);
+            updateFpsControls(row);
             const auto target=std::clamp(hz,minimumFps,maximumFps);
             set(control(row, IDC_GAME_HINT), std::to_wstring(target) + L" FPS");
             SendMessageW(control(row, IDC_GAME_AUTO), BM_SETCHECK,
-                draft.follow ? BST_CHECKED : BST_UNCHECKED, 0);
-            updateStatus(row);
-            ensureIcon(game, draft.path);
+                profile.follow ? BST_CHECKED : BST_UNCHECKED, 0);
+            ensureIcon(game, profile.path);
         }
         const bool empty = visible.empty();
         show(IDC_EMPTY_TITLE, empty);
@@ -467,13 +463,8 @@ class SettingsWindow {
         const int launchHeight = S(30);
         const int launchX = right - launchWidth;
         const int launchY = card.top + S(11);
-        const int statusWidth = compact ? 0 : S(88);
-        const int statusX = launchX - S(10) - statusWidth;
-        const int nameX = contentX;
-        const int nameY = card.top + S(12);
-        const int nameWidth = std::max(S(80), statusX - nameX - S(8));
-        place(control(row, IDC_GAME_NAME), nameX, nameY, nameWidth, S(20));
-        place(control(row, IDC_GAME_STATUS), statusX, nameY, statusWidth, S(20), !compact);
+        place(control(row, IDC_GAME_NAME), contentX, card.top + S(12),
+            std::max(1,launchX-contentX-S(10)), S(20));
         place(control(row, IDC_GAME_LAUNCH), launchX, launchY, launchWidth, launchHeight);
 
         const int pathY = card.top + S(45);
@@ -483,7 +474,7 @@ class SettingsWindow {
         place(control(row, IDC_GAME_BROWSE), right - browseWidth, card.top + S(42), browseWidth, S(24));
 
         const auto game=gameAt(row);
-        const auto& draft=drafts[size_t(game)];
+        const auto& profile=profiles[size_t(game)];
         const bool flexible=allowsRefreshRate(game);
         const int controlsX=card.left+pad;
         const int bottomY=card.top+S(71);
@@ -494,19 +485,20 @@ class SettingsWindow {
         place(control(row, IDC_GAME_AUTO),controlsX,bottomY+S(2),S(36),S(20),flexible);
         place(control(row, IDC_GAME_TOGGLE_LABEL),labelX,bottomY,
             std::max(1,fieldX-labelX-S(6)),S(23),flexible);
-        place(control(row, IDC_GAME_HINT),fieldX,bottomY,S(98),S(22),flexible && draft.follow);
+        place(control(row, IDC_GAME_HINT),fieldX,bottomY,S(98),S(22),flexible && profile.follow);
 
-        fpsFieldVisible[row]=!flexible || !draft.follow;
+        fpsFieldVisible[row]=!flexible || !profile.follow;
         if (fpsFieldVisible[row]) {
             const int fieldY=card.top+S(69);
             fpsFieldRects[row]={fieldX,fieldY,fieldX+fieldWidth,fieldY+S(30)};
             place(control(row, IDC_GAME_FPS_LABEL),fieldX+S(8),fieldY+S(7),S(26),S(16));
             place(control(row, IDC_GAME_FPS_MINUS),fieldX+S(34),fieldY+S(1),S(22),S(28));
-            place(control(row, IDC_GAME_FPS),fieldX+S(56),fieldY+S(3),S(38),S(24));
+            place(control(row, IDC_GAME_FPS),fieldX+S(56),fieldY+S(3),S(38),S(24),flexible);
+            place(control(row, IDC_GAME_FPS_VALUE),fieldX+S(56),fieldY+S(3),S(38),S(24),!flexible);
             place(control(row, IDC_GAME_FPS_PLUS),fieldX+S(94),fieldY+S(1),S(22),S(28));
         } else {
             fpsFieldRects[row]={};
-            for (int field : {IDC_GAME_FPS_LABEL,IDC_GAME_FPS_MINUS,IDC_GAME_FPS,IDC_GAME_FPS_PLUS})
+            for (int field : {IDC_GAME_FPS_LABEL,IDC_GAME_FPS_MINUS,IDC_GAME_FPS,IDC_GAME_FPS_VALUE,IDC_GAME_FPS_PLUS})
                 place(control(row,field),0,0,0,0,false);
         }
         place(control(row, IDC_GAME_LINK),right-linkWidth,card.top+S(compact ? 101 : 70),linkWidth,S(26));
@@ -586,7 +578,7 @@ class SettingsWindow {
                 fpsFieldVisible[row] = false;
                 for (int field : {IDC_GAME_NAME, IDC_GAME_PATH, IDC_GAME_BROWSE, IDC_GAME_AUTO,
                          IDC_GAME_FPS, IDC_GAME_FPS_LABEL, IDC_GAME_LAUNCH, IDC_GAME_LINK,
-                         IDC_GAME_STATUS, IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS,
+                         IDC_GAME_FPS_VALUE, IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS,
                          IDC_GAME_HINT, IDC_GAME_TOGGLE_LABEL})
                     place(control(row, field), 0, 0, 0, 0, false);
             }
@@ -610,7 +602,7 @@ class SettingsWindow {
                     fpsFieldRects[row] = {};
                     for (int field : {IDC_GAME_NAME, IDC_GAME_PATH, IDC_GAME_BROWSE, IDC_GAME_AUTO,
                              IDC_GAME_FPS, IDC_GAME_FPS_LABEL, IDC_GAME_LAUNCH, IDC_GAME_LINK,
-                             IDC_GAME_STATUS, IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS,
+                             IDC_GAME_FPS_VALUE, IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS,
                              IDC_GAME_HINT, IDC_GAME_TOGGLE_LABEL})
                         place(control(row, field), 0, 0, 0, 0, false);
                 }
@@ -618,18 +610,15 @@ class SettingsWindow {
         }
         const int buttonY=footerTop+S(compact ? 32 : 10);
         const int right = width - S(marginDip);
-        const int saveWidth = S(120);
         const int locateWidth = S(100);
         const int rescanWidth = S(92);
-        const int saveX = right - saveWidth;
-        const int locateX = saveX - S(8) - locateWidth;
+        const int locateX = right - locateWidth;
         const int rescanX = locateX - S(8) - rescanWidth;
         const bool empty = visible.empty();
-        place(IDC_SAVE, saveX, buttonY, saveWidth, S(36));
         place(IDC_LOCATE, locateX, buttonY, locateWidth, S(36), !empty);
         place(IDC_RESCAN, rescanX, buttonY, rescanWidth, S(36), !empty);
         place(IDC_FEEDBACK,S(marginDip),footerTop+S(compact ? 7 : 20),
-            (compact || empty) ? right-S(marginDip)-(empty && !compact ? saveWidth+S(8) : 0)
+            (compact || empty) ? right-S(marginDip)
                 : std::max(1,rescanX-S(marginDip)-S(12)),S(20));
         resizeWindow(width,viewportHeight);
     }
@@ -639,7 +628,7 @@ class SettingsWindow {
         size_t row{};
         int field{};
         if (isRowId(id, row, field)) {
-            if (field == IDC_GAME_FPS || field == IDC_GAME_FPS_LABEL || field == IDC_GAME_FPS_MINUS ||
+            if (field == IDC_GAME_FPS || field == IDC_GAME_FPS_VALUE || field == IDC_GAME_FPS_LABEL || field == IDC_GAME_FPS_MINUS ||
                 field == IDC_GAME_FPS_PLUS)
                 return palette.field;
             return palette.card;
@@ -658,9 +647,6 @@ class SettingsWindow {
             if (row >= visible.size()) return palette.textSecondary;
             if (field == IDC_GAME_NAME || field == IDC_GAME_TOGGLE_LABEL) return palette.text;
             if (field == IDC_GAME_PATH || field == IDC_GAME_HINT) return palette.textSecondary;
-            if (field == IDC_GAME_STATUS) {
-                return drafts[size_t(gameAt(row))].dirty ? palette.warning : palette.accent;
-            }
             if (field == IDC_GAME_FPS_LABEL) return palette.textTertiary;
         }
         return palette.text;
@@ -782,7 +768,7 @@ class SettingsWindow {
         const bool isRow = isRowId(id, row, field);
         const bool segment = id == IDC_LANGUAGE_ZH || id == IDC_LANGUAGE_EN ||
             id == IDC_REGION_CN || id == IDC_REGION_GLOBAL;
-        const bool primary = id == IDC_SAVE || id == IDC_EMPTY_RESCAN ||
+        const bool primary = id == IDC_EMPTY_RESCAN ||
             (isRow && field == IDC_GAME_LAUNCH);
         const bool secondary = id == IDC_EMPTY_LOCATE;
         const bool link = isRow && (field == IDC_GAME_BROWSE || field == IDC_GAME_LINK);
@@ -865,7 +851,7 @@ class SettingsWindow {
             }
             if (toggle) {
                 const bool checked = isRow && row < visible.size() &&
-                    drafts[size_t(gameAt(row))].follow;
+                    profiles[size_t(gameAt(row))].follow;
                 const int trackWidth = S(36);
                 const int trackHeight = S(20);
                 RECT track{r.left + (r.right - r.left - trackWidth) / 2,
@@ -966,110 +952,57 @@ class SettingsWindow {
     }
 
     // ---------------------------------------------------------------- actions
-    std::optional<Entry> validate(Game game) {
-        const auto& draft = drafts[size_t(game)];
-        Entry entry{fs::path(draft.path).lexically_normal().make_preferred(), 0};
-        if (!supportedInstallation(game, entry.path, installations)) {
+    void apply(size_t row, bool createLink) {
+        const auto game = gameAt(row);
+        const auto path = fs::path(profiles[size_t(game)].path);
+        if (!supportedInstallation(game, path, installations)) {
             feedback(regionTitle(game, lang) + label(
-                L"的安装路径无法验证。请确认游戏已由对应地区的启动器安装。",
-                L": installation could not be verified. Check the launcher for this region."),
-                FeedbackKind::Error);
-            return std::nullopt;
-        }
-        if (!draft.follow) {
-            for (wchar_t digit : draft.fps) {
-                if (digit < L'0' || digit > L'9' || entry.fps > maximumFps) {
-                    entry.fps = 0;
-                    break;
-                }
-                entry.fps = entry.fps * 10 + digit - L'0';
-            }
-            if (!validFps(game, entry.fps)) {
-                feedback(regionTitle(game, lang) + (allowsRefreshRate(game)
-                    ? label(L"的帧率范围是 60–480 FPS。", L": enter an FPS value from 60 to 480.")
-                    : label(L"的帧率选项为 30、60 或 120 FPS。", L": choose 30, 60 or 120 FPS.")),
-                    FeedbackKind::Error);
-                return std::nullopt;
-            }
-        }
-        return entry;
-    }
-    Config loadForSave() const {
-        return fs::exists(file) ? Config::load(file, true) : Config::blank();
-    }
-    void store(Config& config) const {
-        config.setLanguage(lang);
-        config.save(file);
-        if (owner) PostMessageW(owner, configChangedMessage, 0, 0);
-    }
-    void save() {
-        captureRows();
-        auto cfg = loadForSave();
-        bool changed = false;
-        for (auto game : games) {
-            auto& draft = drafts[size_t(game)];
-            if (!draft.dirty || !draft.installed) continue;
-            auto entry = validate(game);
-            if (!entry) return;
-            cfg.set(game, *entry);
-            changed = true;
-        }
-        if (!changed) {
-            refreshFooter();
+                L"的安装路径无法验证。", L": installation could not be verified."), FeedbackKind::Error);
             return;
         }
-        store(cfg);
-        for (auto& draft : drafts)
-            if (draft.installed) draft.dirty = false;
-        render();
-        feedback(label(L"配置已保存。", L"Settings saved."), FeedbackKind::Success);
-    }
-    void apply(size_t row, bool createLink) {
-        capture(row);
-        auto game = gameAt(row);
-        auto entry = validate(game);
-        if (!entry) return;
-        auto cfg = loadForSave();
-        cfg.set(game, *entry);
-        store(cfg);
-        drafts[size_t(game)].dirty = false;
         if (createLink) {
             const auto started = GetTickCount64();
             PWSTR raw{};
             winrt::check_hresult(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &raw));
             std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> desktop(raw, CoTaskMemFree);
-            shortcut(desktop.get(), processPath(GetCurrentProcess()), game, entry->path);
+            shortcut(desktop.get(), processPath(GetCurrentProcess()), game, path);
             log.write("创建快捷方式及通知资源管理器耗时（毫秒）",
                 static_cast<unsigned long>(GetTickCount64() - started));
-            render();
-            feedback(label(L"桌面快捷方式已创建。", L"Desktop shortcut created."),
-                FeedbackKind::Success);
+            feedback(label(L"桌面快捷方式已创建。", L"Desktop shortcut created."), FeedbackKind::Success);
         } else {
             if (owner) PostMessageW(owner, WM_COMMAND,
                 firstLaunchCommand + static_cast<UINT>(game), 0);
-            render();
-            feedback(label(L"配置已保存，已发送启动请求。", L"Settings saved. Launch requested."),
-                FeedbackKind::Success);
+            feedback(label(L"已发送启动请求。", L"Launch requested."), FeedbackKind::Success);
         }
     }
-    void updateFpsButtons(size_t row) {
+    void updateFpsControls(size_t row) {
         const auto game = gameAt(row);
-        const auto& fps = drafts[size_t(game)].fps;
+        const auto& profile = profiles[size_t(game)];
         const bool flexible = allowsRefreshRate(game);
+        const auto field = control(row, flexible ? IDC_GAME_FPS : IDC_GAME_FPS_VALUE);
+        const auto value = std::to_wstring(profile.fps);
+        if (text(field) != value) {
+            const bool previous = rendering;
+            rendering = true;
+            set(field, value);
+            rendering = previous;
+        }
         EnableWindow(control(row, IDC_GAME_FPS_MINUS),
-            flexible || fps != std::to_wstring(starRailFps.front()));
+            profile.fps > (flexible ? minimumFps : starRailFps.front()));
         EnableWindow(control(row, IDC_GAME_FPS_PLUS),
-            flexible || fps != std::to_wstring(starRailFps.back()));
+            profile.fps < (flexible ? maximumFps : starRailFps.back()));
+    }
+    void setFps(size_t row, int fps) {
+        const auto game = gameAt(row);
+        auto next = profiles[size_t(game)];
+        if (next.fps == fps || next.follow) return;
+        next.fps = fps;
+        updateProfile(game, std::move(next));
     }
     void stepFps(size_t row, int delta) {
-        if (row >= visible.size()) return;
         const auto game = gameAt(row);
-        auto& draft = drafts[size_t(game)];
-        int value = 0;
-        for (wchar_t digit : draft.fps)
-            if (digit >= L'0' && digit <= L'9') value = std::min(maximumFps, value * 10 + digit - L'0');
+        auto value = profiles[size_t(game)].fps;
         if (allowsRefreshRate(game)) {
-            if (!value) value = minimumFps;
             value = std::clamp(value + delta, minimumFps, maximumFps);
         } else {
             const auto current = std::ranges::find(starRailFps, normalizeFps(game, value));
@@ -1077,13 +1010,17 @@ class SettingsWindow {
                 0, int(starRailFps.size()) - 1);
             value = starRailFps[size_t(next)];
         }
-        set(control(row, IDC_GAME_FPS), std::to_wstring(value));
-        capture(row);
-        updateFpsButtons(row);
-        if (auto field = control(row, IDC_GAME_FPS)) {
-            SendMessageW(field, EM_SETSEL, 0, -1);
-            InvalidateRect(field, nullptr, TRUE);
-        }
+        setFps(row, value);
+        updateFpsControls(row);
+    }
+    void editFps(size_t row, bool finish) {
+        if (rendering || !allowsRefreshRate(gameAt(row))) return;
+        const auto input = text(control(row, IDC_GAME_FPS));
+        wchar_t* end{};
+        const auto value = std::wcstol(input.c_str(), &end, 10);
+        if (end != input.c_str() && !*end)
+            setFps(row, int(std::clamp<long>(value,minimumFps,maximumFps)));
+        if (finish) updateFpsControls(row);
     }
     void browse(std::optional<Game> game) {
         Microsoft::WRL::ComPtr<IFileOpenDialog> picker;
@@ -1096,7 +1033,7 @@ class SettingsWindow {
         winrt::check_hresult(picker->SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST));
         winrt::check_hresult(picker->SetTitle(label(L"选择游戏程序", L"Select the game executable")));
         if (game) {
-            const auto folder = fs::path(drafts[size_t(*game)].path).parent_path();
+            const auto folder = fs::path(profiles[size_t(*game)].path).parent_path();
             Microsoft::WRL::ComPtr<IShellItem> initial;
             if (SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&initial))))
                 picker->SetFolder(initial.Get());
@@ -1125,35 +1062,27 @@ class SettingsWindow {
                 FeedbackKind::Error);
             return;
         }
-        captureRows();
-        auto& draft = drafts[size_t(*game)];
-        draft.dirty = draft.dirty || draft.path != path.wstring();
-        draft.path = path.wstring();
-        draft.installed = true;
+        auto next = profiles[size_t(*game)];
+        next.path = path.wstring();
+        next.installed = true;
+        if (!updateProfile(*game,std::move(next))) return;
         render();
         feedback(label(L"已更新游戏路径。", L"Game path updated."), FeedbackKind::Success);
     }
     void setRegion(unsigned next) {
         if (next == region) return;
-        captureRows();
         region = next;
         scrollOffset = 0;
         render();
     }
     void setLanguage(Language next) {
-        if (next == lang) return;
+        if (next == lang || !persist([&](Config& config){
+                config.setLanguage(next);
+                return true;
+            })) return;
         lang = next;
-        captureRows();
         fonts.create(dpi, lang == Language::Chinese);
         applyFonts();
-        try {
-            auto cfg = loadForSave();
-            store(cfg);
-        } catch (...) {
-            feedback(label(L"语言已切换，但 Config.json 保存失败。",
-                           L"Language changed, but Config.json could not be saved."),
-                FeedbackKind::Error);
-        }
         render();
     }
 
@@ -1167,7 +1096,7 @@ class SettingsWindow {
         SendMessageW(dialog, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
         refreshTheme(true);
         for (int id : {IDC_LANGUAGE_ZH, IDC_LANGUAGE_EN, IDC_REGION_CN, IDC_REGION_GLOBAL,
-                 IDC_EMPTY_RESCAN, IDC_EMPTY_LOCATE, IDC_RESCAN, IDC_LOCATE, IDC_SAVE}) {
+                 IDC_EMPTY_RESCAN, IDC_EMPTY_LOCATE, IDC_RESCAN, IDC_LOCATE}) {
             SetWindowSubclass(GetDlgItem(dialog, id), buttonProc, UINT_PTR(id),
                 reinterpret_cast<DWORD_PTR>(this));
         }
@@ -1178,7 +1107,7 @@ class SettingsWindow {
                 SetWindowSubclass(GetDlgItem(dialog, id), buttonProc, UINT_PTR(id),
                     reinterpret_cast<DWORD_PTR>(this));
             }
-            SendMessageW(control(row, IDC_GAME_FPS), EM_SETLIMITTEXT, 3, 0);
+            SendMessageW(control(row, IDC_GAME_FPS), EM_SETLIMITTEXT, 20, 0);
             if (auto edit = control(row, IDC_GAME_FPS)) {
                 // The edit sits inside a painted field; remove the classic
                 // single-line border so only the parent's rounded border shows.
@@ -1192,7 +1121,8 @@ class SettingsWindow {
                 ui::clearWindowTheme(edit);
             }
         }
-        readDrafts();
+        for (auto game : games) profiles[size_t(game)].follow = defaultFps(game) == 0;
+        readProfiles();
         if (lang == Language::English) {
             fonts.create(dpi, false);
             applyFonts();
@@ -1225,15 +1155,11 @@ class SettingsWindow {
         render();
     }
     void toggleFollow(size_t row) {
-        capture(row);
-        auto& draft = drafts[size_t(gameAt(row))];
-        draft.follow = !draft.follow;
-        draft.dirty = true;
-        render();
-    }
-    void handleEditChange(size_t row) {
-        if (rendering) return;
-        capture(row);
+        const auto game = gameAt(row);
+        if (!allowsRefreshRate(game)) return;
+        auto next = profiles[size_t(game)];
+        next.follow = !next.follow;
+        if (updateProfile(game,std::move(next))) render();
     }
     void hide() {
         ShowWindow(dialog, SW_HIDE);
@@ -1252,16 +1178,8 @@ class SettingsWindow {
                 hide();
                 return TRUE;
             }
-            if (id == IDOK) {
-                save();
-                return TRUE;
-            }
-            if (id == IDC_SAVE && code == BN_CLICKED) {
-                save();
-                return TRUE;
-            }
             if ((id == IDC_RESCAN || id == IDC_EMPTY_RESCAN) && code == BN_CLICKED) {
-                captureRows();
+                readProfiles();
                 scan();
                 render();
                 return TRUE;
@@ -1290,7 +1208,7 @@ class SettingsWindow {
             int field{};
             if (!isRowId(int(id), row, field) || row >= visible.size()) return FALSE;
             if (field == IDC_GAME_FPS && code == EN_CHANGE) {
-                handleEditChange(row);
+                editFps(row,false);
                 return TRUE;
             }
             if (field == IDC_GAME_FPS && (code == EN_SETFOCUS || code == EN_KILLFOCUS)) {
@@ -1300,6 +1218,7 @@ class SettingsWindow {
                 InflateRect(&invalid, 2, 2);
                 InvalidateRect(dialog, &invalid, FALSE);
                 if (code == EN_SETFOCUS) SendMessageW(control(row, IDC_GAME_FPS), EM_SETSEL, 0, -1);
+                else editFps(row,true);
                 return TRUE;
             }
             if (code != BN_CLICKED) return FALSE;
@@ -1335,7 +1254,7 @@ class SettingsWindow {
             size_t rowIndex{};
             int fieldIndex{};
             if (isRowId(id, rowIndex, fieldIndex)) {
-                if (fieldIndex == IDC_GAME_FPS || fieldIndex == IDC_GAME_FPS_LABEL)
+                if (fieldIndex == IDC_GAME_FPS || fieldIndex == IDC_GAME_FPS_VALUE || fieldIndex == IDC_GAME_FPS_LABEL)
                     return reinterpret_cast<INT_PTR>(fieldBrush);
                 return reinterpret_cast<INT_PTR>(cardBrush);
             }
@@ -1394,12 +1313,8 @@ class SettingsWindow {
             onDpiChanged(HIWORD(wp), reinterpret_cast<const RECT*>(lp));
             return TRUE;
         case WM_KEYDOWN:
-            if ((GetKeyState(VK_CONTROL) & 0x8000) && (wp == 'S' || wp == 's')) {
-                save();
-                return TRUE;
-            }
             if (wp == VK_F5) {
-                captureRows();
+                readProfiles();
                 scan();
                 render();
                 return TRUE;
@@ -1500,7 +1415,7 @@ public:
                 applyFonts();
                 currentWidth = currentHeight = 0;
             }
-            captureRows();
+            readProfiles();
             scan();
             refreshTheme(false);
             render();
@@ -1522,28 +1437,13 @@ public:
             return true;
         }
         if (message.message == WM_KEYDOWN) {
-            if ((GetKeyState(VK_CONTROL) & 0x8000) &&
-                (message.wParam == 'S' || message.wParam == 's')) {
-                PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(IDC_SAVE, BN_CLICKED), 0);
-                return true;
-            }
-            if (message.wParam == VK_UP || message.wParam == VK_DOWN) {
-                const auto focus = GetFocus();
-                size_t row{};
-                int field{};
-                if (focus && isRowId(GetDlgCtrlID(focus), row, field) && row < visible.size() &&
-                    field == IDC_GAME_FPS && !allowsRefreshRate(gameAt(row))) {
-                    stepFps(row, message.wParam == VK_UP ? 1 : -1);
-                    return true;
-                }
-            }
             if (message.wParam == VK_RETURN) {
                 const auto focus = GetFocus();
                 size_t row{};
                 int field{};
-                if (focus && isRowId(GetDlgCtrlID(focus), row, field) &&
-                    field == IDC_GAME_FPS) {
-                    PostMessageW(dialog, WM_COMMAND, IDOK, 0);
+                if (focus && isRowId(GetDlgCtrlID(focus),row,field) && row<visible.size() &&
+                    field==IDC_GAME_FPS) {
+                    editFps(row,true);
                     return true;
                 }
             }

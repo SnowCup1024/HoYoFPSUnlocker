@@ -26,6 +26,48 @@ void logGame(Game game,const char* message,unsigned long code=0) noexcept {
     } catch (...) { runLog.write(message,code); }
 }
 
+int configureAllGames() {
+    SetPriorityClass(GetCurrentProcess(),PROCESS_MODE_BACKGROUND_BEGIN);
+    std::array<std::optional<Entry>,games.size()> entries;
+    Config::update(configPath,[&](Config& config) {
+        bool changed=false;
+        for (auto game:Config::profileOrder) {
+            try {
+                auto entry=installedEntry(config,game,HKEY_CURRENT_USER);
+                if (!entry) continue;
+                if (config.get(game).path!=entry->path || !config.root.HasKey(key(game))) {
+                    config.set(game,*entry);
+                    changed=true;
+                }
+                entries[size_t(game)]=std::move(entry);
+            } catch (...) {
+                logGame(game,"自动配置未读取到有效配置");
+            }
+        }
+        return changed;
+    });
+    if (std::ranges::none_of(entries,[](const auto& entry){ return entry.has_value(); })) return 0;
+    PWSTR raw{};
+    winrt::check_hresult(SHGetKnownFolderPath(FOLDERID_Desktop,0,nullptr,&raw));
+    std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> desktop(raw,CoTaskMemFree);
+    const auto tool=processPath(GetCurrentProcess());
+    bool failed=false;
+    for (auto game:Config::profileOrder) {
+        const auto& entry=entries[size_t(game)];
+        if (!entry) continue;
+        try {
+            shortcut(desktop.get(),tool,game,entry->path);
+        } catch (const winrt::hresult_error& error) {
+            logGame(game,"自动创建桌面快捷方式失败",error.code().value);
+            failed=true;
+        } catch (...) {
+            logGame(game,"自动创建桌面快捷方式失败");
+            failed=true;
+        }
+    }
+    return failed ? 1 : 0;
+}
+
 LONG WINAPI recordUnhandledException(EXCEPTION_POINTERS* exception) {
     runLog.write("未处理的异常",exception->ExceptionRecord->ExceptionCode);
     return EXCEPTION_CONTINUE_SEARCH;
@@ -209,11 +251,9 @@ struct App {
     }
     void poll() {
         bool ended=false;
-        if (monitor) {
-            std::error_code ec;
-            auto changed=fs::last_write_time(configPath,ec);
-            if (!ec && changed!=configTime) { configTime=changed; refreshWatch(); }
-        }
+        std::error_code ec;
+        auto changed=fs::last_write_time(configPath,ec);
+        if (!ec && changed!=configTime) { configTime=changed; refreshWatch(); }
         for (auto g:games) {
             int i=int(g);
             auto& session=sessions[i];
@@ -331,6 +371,7 @@ int runApplication() {
         runLog.open(baseDir()/L"log");
         SetUnhandledExceptionFilter(recordUnhandledException);
         runLog.write("程序启动，进程 ID",GetCurrentProcessId());
+        if (args.size()==1 && same(args.front(),L"--configure-all")) return configureAllGames();
         UINT command=0;
         if (!args.empty()) {
             if (args.size()!=1) return 1;
@@ -354,7 +395,7 @@ int runApplication() {
         }
         App app; app.init();
         app.monitor=command==0;
-        if (!fs::exists(configPath)) Config::blank().save(configPath);
+        if (!fs::exists(configPath)) Config::update(configPath,[](Config&){ return false; });
         app.reload();
         if (command) PostMessageW(app.window,WM_COMMAND,command,0);
         MSG msg{};

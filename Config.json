@@ -3,10 +3,9 @@
   "language": "zh-CN",
   "genshinImpact": { "path": "", "fps": 120 },
   "petitplanet": { "path": "", "fps": 0 },
-  "honkaiImpact3rd": { "path": "", "fps": 0 },
   "honkaiStarRail": { "path": "", "fps": 120 },
+  "honkaiImpact3rd": { "path": "", "fps": 0 },
   "genshinImpactGlobal": { "path": "", "fps": 120 },
   "petitplanetGlobal": { "path": "", "fps": 0 },
-  "honkaiImpact3rdGlobal": { "path": "", "fps": 0 },
-  "honkaiStarRailGlobal": { "path": "", "fps": 120 }
-}
+  "honkaiStarRailGlobal": { "path": "", "fps": 120 },
+  "honkaiImpact3rdGlobal": { "path": "", "fps": 0 }

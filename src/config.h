@@ -4,6 +4,7 @@
 #include <winrt/Windows.Data.Json.h>
 #include <fstream>
 #include <sstream>
+#include <optional>
 #include <vector>
 #include <stdexcept>
 #include <climits>
@@ -19,9 +20,14 @@ inline bool installed(Game g,const fs::path& path) {
 }
 struct Config {
     json::JsonObject root;
+    static constexpr std::array profileOrder{
+        Game::Genshin,Game::Petit,Game::StarRail,Game::Honkai,
+        Game::GenshinGlobal,Game::PetitGlobal,Game::StarRailGlobal,Game::HonkaiGlobal
+    };
     static Config blank() {
         Config config;
         config.root.SetNamedValue(L"schemaVersion",json::JsonValue::CreateNumberValue(1));
+        config.setLanguage(Language::Chinese);
         for (auto game:games) config.fillMissing(game);
         return config;
     }
@@ -83,12 +89,46 @@ struct Config {
     void save(const fs::path& path) const {
         std::wstring jsonText=L"{";
         bool first=true;
-        for (auto const& field:root) {
+        const auto append = [&](std::wstring_view name,const std::wstring& value) {
             jsonText+=first?L"\r\n  ":L",\r\n  ";
             first=false;
-            jsonText+=json::JsonValue::CreateStringValue(field.Key()).Stringify().c_str();
+            jsonText+=json::JsonValue::CreateStringValue(name).Stringify().c_str();
             jsonText+=L": ";
-            jsonText+=field.Value().Stringify().c_str();
+            jsonText+=value;
+        };
+        for (auto name:{L"schemaVersion",L"language"}) {
+            if (root.HasKey(name)) append(name,std::wstring(root.Lookup(name).Stringify()));
+        }
+        for (auto game:profileOrder) {
+            auto name=key(game);
+            if (!root.HasKey(name)) continue;
+            const auto value=root.Lookup(name);
+            if (value.ValueType()!=json::JsonValueType::Object) {
+                append(name,std::wstring(value.Stringify()));
+                continue;
+            }
+            const auto profile=value.GetObject();
+            std::wstring formatted=L"{";
+            bool firstField=true;
+            const auto appendField = [&](std::wstring_view field,const json::IJsonValue& item) {
+                formatted+=firstField?L" ":L", ";
+                firstField=false;
+                formatted+=json::JsonValue::CreateStringValue(field).Stringify().c_str();
+                formatted+=L": ";
+                formatted+=item.Stringify().c_str();
+            };
+            for (auto field:{L"path",L"fps"})
+                if (profile.HasKey(field)) appendField(field,profile.Lookup(field));
+            for (const auto& field:profile)
+                if (field.Key()!=L"path" && field.Key()!=L"fps") appendField(field.Key(),field.Value());
+            formatted+=firstField?L"}":L" }";
+            append(name,formatted);
+        }
+        for (const auto& field:root) {
+            const auto name=field.Key();
+            if (name==L"schemaVersion" || name==L"language" ||
+                std::ranges::any_of(games,[&](Game game){ return name==key(game); })) continue;
+            append(name,std::wstring(field.Value().Stringify()));
         }
         jsonText+=L"\r\n}\r\n";
         auto tmp=path.wstring()+L"."+std::to_wstring(GetCurrentProcessId())+L".tmp";
@@ -99,6 +139,18 @@ struct Config {
             DeleteFileW(tmp.c_str());
             throw std::runtime_error("save config");
         }
+    }
+    template<class Edit>
+    static void update(const fs::path& path,Edit&& edit) {
+        // Serialize updates from the tray and the independent setup process.
+        Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\HoYoFPSUnlocker.ConfigWrite.v1"));
+        if (!lock) winrt::throw_last_error();
+        const auto wait=WaitForSingleObject(lock.get(),5000);
+        if (wait!=WAIT_OBJECT_0 && wait!=WAIT_ABANDONED) throw std::runtime_error("configuration is busy");
+        struct Release { HANDLE mutex; ~Release(){ ReleaseMutex(mutex); } } release{lock.get()};
+        const bool exists=fs::exists(path);
+        auto config=exists ? load(path,true) : blank();
+        if (edit(config) || !exists) config.save(path);
     }
 };
 inline fs::path regPath(HKEY installs,const std::wstring& keyPath,const wchar_t* exe) {
@@ -158,6 +210,13 @@ inline bool supportedInstallation(Game game,const fs::path& path,HKEY installs=H
     if (!length || length>=std::size(uapc)-1 || !json::JsonObject::TryParse(uapc,settings)) return registeredHere;
     if (settings.HasKey(info(other).business)) return false;
     return registeredHere || settings.HasKey(info(game).business);
+}
+inline std::optional<Entry> installedEntry(const Config& config,Game game,HKEY installs) {
+    auto entry=config.get(game);
+    if (supportedInstallation(game,entry.path,installs)) return entry;
+    entry.path=discover(game,installs);
+    if (!supportedInstallation(game,entry.path,installs)) return std::nullopt;
+    return entry;
 }
 inline void shortcut(const fs::path& desktop,const fs::path& tool,Game game,const fs::path& image) {
     using Microsoft::WRL::ComPtr;

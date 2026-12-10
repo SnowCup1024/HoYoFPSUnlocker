@@ -11,7 +11,6 @@
 #define IDC_FEEDBACK 212
 #define IDC_RESCAN 213
 #define IDC_LOCATE 214
-#define IDC_SAVE 215
 #define IDC_ROW_1 240
 #define IDC_ROW_2 260
 #define IDC_ROW_3 280
@@ -24,8 +23,8 @@
 #define IDC_GAME_FPS_LABEL 5
 #define IDC_GAME_LAUNCH 6
 #define IDC_GAME_LINK 7
-#define IDC_GAME_STATUS 8
 #define IDC_GAME_FPS_MINUS 9
 #define IDC_GAME_FPS_PLUS 10
 #define IDC_GAME_HINT 11
 #define IDC_GAME_TOGGLE_LABEL 12
+#define IDC_GAME_FPS_VALUE 13

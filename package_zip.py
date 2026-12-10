@@ -5,8 +5,9 @@ from zipfile import ZIP_DEFLATED, ZipFile
 root = Path(__file__).resolve().parent
 stage = root / "build" / "package"
 files = ("HoYoFPSUnlocker.exe", "GenshinImpact.FPSUnlocker.dll", "Config.json",
-         "PetitPlanet.FPSUnlocker.dll")
-copyfile(root / "Config.json", stage / "Config.json")
+         "PetitPlanet.FPSUnlocker.dll", "自动配置并生成快捷方式.bat")
+for name in ("Config.json", "自动配置并生成快捷方式.bat"):
+    copyfile(root / name, stage / name)
 
 
 def pack(output, entries):
@@ -26,6 +27,6 @@ def pack(output, entries):
 
 
 pack(
-    root / "dist" / "HoYoFPSUnlocker-1.2.0-win-x64.zip",
+    root / "dist" / "HoYoFPSUnlocker-1.2.1-win-x64.zip",
     {f"HoYoFPSUnlocker/{name}": stage / name for name in files},
 )

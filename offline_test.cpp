@@ -239,7 +239,8 @@ int wmain(int argc,wchar_t** argv) {
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_LAUNCH)),
                   "omit the uninstalled game and every action in its row");
             SetDlgItemTextW(dialog,IDC_ROW_1+IDC_GAME_FPS,L"180");
-            check(IsWindowEnabled(GetDlgItem(dialog,IDC_SAVE)),"editing a frame rate enables Save");
+            check(Config::load(file).get(Game::Genshin).fps==180,
+                  "editing a frame rate updates the configuration immediately");
             click(IDC_REGION_GLOBAL);
             RECT emptyWindow{};
             GetWindowRect(dialog,&emptyWindow);
@@ -259,8 +260,7 @@ int wmain(int argc,wchar_t** argv) {
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_NAME)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_EMPTY_TITLE)), "new installations fill consecutive visible rows after rescanning");
             click(IDC_REGION_CN);
-            check(label(IDC_ROW_1+IDC_GAME_FPS)==L"180","a region switch preserves unsaved edits");
-            click(IDC_SAVE);
+            check(label(IDC_ROW_1+IDC_GAME_FPS)==L"180","a region switch restores the current FPS setting");
             cfg=Config::load(file);
             check(cfg.get(Game::Genshin).path==cn && cfg.get(Game::Genshin).fps==180 &&
                   cfg.get(Game::Petit).path==petit && !cfg.root.HasKey(key(Game::Honkai)) &&

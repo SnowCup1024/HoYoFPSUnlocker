@@ -6,7 +6,7 @@
 
 - 改设置窗口时看 `src/settings.h`、`src/settings.rc` 和 `src/settings_ids.h`。窗口入口、托盘和启动请求在 `src/app.cpp`。保留国服与国际服标签页、简体中文与英文选项，只显示已验证安装的游戏。控件在首次打开和切换后应完整显示。
 - 改安装识别、配置或快捷方式时看 `src/config.h`、`src/common.h` 和根目录的 `Config.json`。兼容已有配置和快捷方式。`fps: 0` 表示跟随屏幕刷新率。创建快捷方式时复用游戏图标并附上 `【FPS解锁】`，同名时追加序号。
-- 改帧率行为时，按游戏查看 `src/genshin.cpp`、`src/petit.cpp` 或 `src/honkai.h`。只改当前游戏和本次请求涉及的行为。排查崩溃或通知问题时看 `src/log.h`。运行日志保留最近 10 次，`notifications.log` 持续追加。
+- 改帧率行为时，按游戏查看 `src/genshin.cpp`、`src/petit.cpp` 或 `src/registry_fps.h`。只改当前游戏和本次请求涉及的行为。排查崩溃或通知问题时看 `src/log.h`。运行日志保留最近 10 次，`notifications.log` 持续追加。
 - 构建或打包时看 `build.cmd`、`package_zip.py` 和 `README.md` 的构建说明。使用现有脚本在 `dist/` 下生成运行 ZIP。保留仓库和二进制资源中的许可文本与上游署名。
 
 ## 验证与交付
