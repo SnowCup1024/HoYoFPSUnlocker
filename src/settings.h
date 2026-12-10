@@ -23,7 +23,7 @@ class SettingsWindow {
     };
     enum class FeedbackKind { Hint, Info, Success, Warning, Error };
     static constexpr std::array rows{IDC_ROW_1, IDC_ROW_2, IDC_ROW_3, IDC_ROW_4};
-    static constexpr wchar_t kVersion[] = L"1.2.1";
+    static constexpr wchar_t kVersion[] = L"1.2.2";
     static constexpr int widthDip = 680;
     static constexpr int cardHeightDip = 104;
     static constexpr int cardGapDip = 8;

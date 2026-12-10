@@ -46,7 +46,10 @@ int configureAllGames() {
         }
         return changed;
     });
-    if (std::ranges::none_of(entries,[](const auto& entry){ return entry.has_value(); })) return 0;
+    if (std::ranges::none_of(entries,[](const auto& entry){ return entry.has_value(); })) {
+        runLog.write("未检测到已安装的游戏");
+        return 3;
+    }
     PWSTR raw{};
     winrt::check_hresult(SHGetKnownFolderPath(FOLDERID_Desktop,0,nullptr,&raw));
     std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> desktop(raw,CoTaskMemFree);
@@ -203,16 +206,33 @@ struct App {
                 return;
             }
             DisplayTarget display;
-            auto fps=display.resolve(g,entry.fps,MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY),GetTickCount64());
-            const auto outcome=setRegistryFps(g,fps);
-            if (outcome==GraphicsResult::Applied) logGame(g,"已写入画质设置帧率",fps);
-            else {
-                logGame(g,"画质设置不可用",static_cast<unsigned long>(outcome));
-                if (outcome==GraphicsResult::MissingSettings)
-                    notify(regionTitle(g,lang)+label(L"尚未生成画质设置。请在游戏内保存一次画质设置，退出后再从本工具启动。",
-                        L": graphics settings are missing. Save graphics settings in the game, exit, then launch again from this app."));
-                else notify(regionTitle(g,lang)+label(L"的画质设置格式无法识别，本次沿用游戏的帧率设置。",
-                    L": graphics settings format is unrecognized. The game will use its current frame rate settings."));
+            const auto fps=display.resolve(g,entry.fps,MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY),GetTickCount64());
+            const auto title=regionTitle(g,lang);
+            const auto message=title+L"\n\n"
+                +label(L"将写入当前用户的游戏注册表，目标帧率为 ",L"Write to the current user's game registry settings. Target frame rate: ")
+                +std::to_wstring(fps)+L" FPS"
+                +label(L"\n\n是：应用并启动游戏。\n否：按游戏现有设置启动。\n取消：返回。",
+                       L"\n\nYes: Apply and launch the game.\nNo: Launch with current game settings.\nCancel: Go back.");
+            const auto dialog=settings.window();
+            const auto answer=MessageBoxW(IsWindowVisible(dialog)?dialog:window,message.c_str(),
+                label(L"确认修改注册表",L"Confirm registry change"),
+                MB_YESNOCANCEL|MB_ICONWARNING|MB_DEFBUTTON3|MB_SETFOREGROUND);
+            if ((answer!=IDYES && answer!=IDNO) || !IsWindow(window)) return;
+            if (findRunning(g,entry.path)) {
+                notify(title+label(L"正在运行。请先退出游戏，再从本工具启动。",L" is running. Close it and launch it from this app."));
+                return;
+            }
+            if (answer==IDYES) {
+                const auto outcome=setRegistryFps(g,fps);
+                if (outcome==GraphicsResult::Applied) logGame(g,"已写入画质设置帧率",fps);
+                else {
+                    logGame(g,"画质设置不可用",static_cast<unsigned long>(outcome));
+                    if (outcome==GraphicsResult::MissingSettings)
+                        notify(title+label(L"尚未生成画质设置。请在游戏内保存一次画质设置，退出后再从本工具启动。",
+                            L": graphics settings are missing. Save graphics settings in the game, exit, then launch again from this app."));
+                    else notify(title+label(L"的画质设置格式无法识别，本次沿用游戏的帧率设置。",
+                        L": graphics settings format is unrecognized. The game will use its current frame rate settings."));
+                }
             }
         }
         if (!process && launch) {
@@ -406,6 +426,8 @@ int runApplication() {
         return 0;
     } catch (const winrt::hresult_error& e) {
         runLog.write("程序启动失败，Windows 错误码",static_cast<unsigned long>(e.code().value));
+    } catch (const std::system_error& e) {
+        runLog.write(e.what(),static_cast<unsigned long>(e.code().value()));
     } catch (const std::exception& e) {
         runLog.write(e.what());
     } catch (...) {

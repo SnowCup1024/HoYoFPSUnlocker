@@ -20,6 +20,7 @@ inline bool installed(Game g,const fs::path& path) {
 }
 struct Config {
     json::JsonObject root;
+    bool repairReleasedDefault=false;
     static constexpr std::array profileOrder{
         Game::Genshin,Game::Petit,Game::StarRail,Game::Honkai,
         Game::GenshinGlobal,Game::PetitGlobal,Game::StarRailGlobal,Game::HonkaiGlobal
@@ -31,6 +32,19 @@ struct Config {
         for (auto game:games) config.fillMissing(game);
         return config;
     }
+    static bool isReleasedDefault(const json::JsonObject& object) {
+        if (object.Size()!=profileOrder.size()+2 || object.GetNamedNumber(L"schemaVersion",-1)!=1 ||
+            object.GetNamedString(L"language",L"")!=L"zh-CN") return false;
+        for (auto game:profileOrder) {
+            if (!object.HasKey(key(game))) return false;
+            const auto value=object.Lookup(key(game));
+            if (value.ValueType()!=json::JsonValueType::Object) return false;
+            const auto profile=value.GetObject();
+            if (profile.Size()!=2 || profile.GetNamedString(L"path",L"?")!=L"" ||
+                profile.GetNamedNumber(L"fps",-1)!=defaultFps(game)) return false;
+        }
+        return true;
+    }
     static Config load(const fs::path& path,bool allowEmpty=false) {
         std::ifstream file(path,std::ios::binary);
         if (!file) throw std::runtime_error("read config");
@@ -38,7 +52,13 @@ struct Config {
         auto data=bytes.str();
         if (data.starts_with("\xef\xbb\xbf")) data.erase(0,3);
         if (allowEmpty && data.find_first_not_of(" \r\n\t")==std::string::npos) return blank();
-        Config cfg{json::JsonObject::Parse(winrt::to_hstring(data))};
+        Config cfg;
+        if (!json::JsonObject::TryParse(winrt::to_hstring(data),cfg.root)) {
+            // The shipped 1.2.1 defaults are recognizable and lack their final brace.
+            if (!json::JsonObject::TryParse(winrt::to_hstring(data+"\n}"),cfg.root) ||
+                !isReleasedDefault(cfg.root)) throw std::runtime_error("Config.json contains invalid JSON");
+            cfg.repairReleasedDefault=true;
+        }
         if (!cfg.root.HasKey(L"schemaVersion")) {
             // Older versions used zero as the default for both Genshin profiles.
             for (auto game:{Game::Genshin,Game::GenshinGlobal}) {
@@ -135,9 +155,14 @@ struct Config {
         std::ofstream file(tmp,std::ios::binary);
         file<<winrt::to_string(jsonText);
         file.close();
-        if (!file || !MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+        if (!file) {
             DeleteFileW(tmp.c_str());
-            throw std::runtime_error("save config");
+            throw std::runtime_error("Could not write temporary Config.json");
+        }
+        if (!MoveFileExW(tmp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)) {
+            const auto error=GetLastError();
+            DeleteFileW(tmp.c_str());
+            throw std::system_error(int(error),std::system_category(),"Could not replace Config.json");
         }
     }
     template<class Edit>
@@ -150,7 +175,7 @@ struct Config {
         struct Release { HANDLE mutex; ~Release(){ ReleaseMutex(mutex); } } release{lock.get()};
         const bool exists=fs::exists(path);
         auto config=exists ? load(path,true) : blank();
-        if (edit(config) || !exists) config.save(path);
+        if (edit(config) || !exists || config.repairReleasedDefault) config.save(path);
     }
 };
 inline fs::path regPath(HKEY installs,const std::wstring& keyPath,const wchar_t* exe) {
