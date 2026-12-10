@@ -6,7 +6,7 @@ if not exist "%~dp0HoYoFPSUnlocker.exe" (
     pause
     exit /b 1
 )
-echo 正在检测已安装的游戏并创建桌面快捷方式……
+echo 正在检测已安装的原神和星布谷地并创建桌面快捷方式……
 start "" /wait /b "%~dp0HoYoFPSUnlocker.exe" --configure-all
 set "SETUP_RESULT=%errorlevel%"
 if "%SETUP_RESULT%"=="0" (
@@ -15,7 +15,7 @@ if "%SETUP_RESULT%"=="0" (
     exit /b 0
 )
 if "%SETUP_RESULT%"=="3" (
-    echo 未检测到已安装的受支持游戏。
+    echo 未检测到已安装的原神或星布谷地。
 ) else (
     echo 自动配置未完成。请查看同目录 log 文件夹中的运行日志。
 )

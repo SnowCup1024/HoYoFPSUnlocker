@@ -1,4 +1,5 @@
 #pragma once
+#define IDS_APP_NAME 105
 #define IDD_SETTINGS 200
 #define IDC_TITLE 201
 #define IDC_LANGUAGE_ZH 204

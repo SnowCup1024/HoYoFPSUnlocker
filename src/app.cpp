@@ -1,7 +1,6 @@
 #include "config.h"
 #include "session.h"
 #include "display.h"
-#include "registry_fps.h"
 #include "log.h"
 #include "settings.h"
 #include <atomic>
@@ -32,6 +31,7 @@ int configureAllGames() {
     Config::update(configPath,[&](Config& config) {
         bool changed=false;
         for (auto game:Config::profileOrder) {
+            if (isRegistryGame(game)) continue;
             try {
                 auto entry=installedEntry(config,game,HKEY_CURRENT_USER);
                 if (!entry) continue;
@@ -47,7 +47,7 @@ int configureAllGames() {
         return changed;
     });
     if (std::ranges::none_of(entries,[](const auto& entry){ return entry.has_value(); })) {
-        runLog.write("未检测到已安装的游戏");
+        runLog.write("未检测到已安装的原神或星布谷地");
         return 3;
     }
     PWSTR raw{};
@@ -143,10 +143,6 @@ struct App {
         session->process=std::move(process);
         DWORD pid=GetProcessId(session->process.get());
         logGame(g,"会话开始，游戏进程 ID",pid);
-        if (isRegistryGame(g)) {
-            sessions[i]=std::move(session);
-            return;
-        }
         session->mapping.reset(CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(Shared),mapName(pid).c_str()));
         if (!session->mapping) throw std::runtime_error("mapping");
         session->view.reset(MapViewOfFile(session->mapping.get(),FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(Shared)));
@@ -175,8 +171,7 @@ struct App {
     }
     void request(Game g,bool launch=true) {
         int i=int(g);
-        const auto registryBased=isRegistryGame(g);
-        if (registryBased && !launch) return;
+        if (isRegistryGame(g)) return;
         if (starting[i]) return;
         logGame(g,"收到启动或接管请求");
         starting[i]=true;
@@ -194,47 +189,11 @@ struct App {
         }
         auto& session=sessions[i];
         if (session && alive(session->process.get())) {
-            if (registryBased) notify(regionTitle(g,lang)+label(L"正在运行。重启游戏后可应用新的帧率。",L" is running. Restart it to apply a new frame rate."));
-            else session->applyTarget(g,entry.fps);
+            session->applyTarget(g,entry.fps);
             return;
         }
         session.reset();
         auto process=findRunning(g,entry.path);
-        if (registryBased) {
-            if (process) {
-                notify(regionTitle(g,lang)+label(L"正在运行。请先退出游戏，再从本工具启动。",L" is running. Close it and launch it from this app."));
-                return;
-            }
-            DisplayTarget display;
-            const auto fps=display.resolve(g,entry.fps,MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY),GetTickCount64());
-            const auto title=regionTitle(g,lang);
-            const auto message=title+L"\n\n"
-                +label(L"将写入当前用户的游戏注册表，目标帧率为 ",L"Write to the current user's game registry settings. Target frame rate: ")
-                +std::to_wstring(fps)+L" FPS"
-                +label(L"\n\n是：应用并启动游戏。\n否：按游戏现有设置启动。\n取消：返回。",
-                       L"\n\nYes: Apply and launch the game.\nNo: Launch with current game settings.\nCancel: Go back.");
-            const auto dialog=settings.window();
-            const auto answer=MessageBoxW(IsWindowVisible(dialog)?dialog:window,message.c_str(),
-                label(L"确认修改注册表",L"Confirm registry change"),
-                MB_YESNOCANCEL|MB_ICONWARNING|MB_DEFBUTTON3|MB_SETFOREGROUND);
-            if ((answer!=IDYES && answer!=IDNO) || !IsWindow(window)) return;
-            if (findRunning(g,entry.path)) {
-                notify(title+label(L"正在运行。请先退出游戏，再从本工具启动。",L" is running. Close it and launch it from this app."));
-                return;
-            }
-            if (answer==IDYES) {
-                const auto outcome=setRegistryFps(g,fps);
-                if (outcome==GraphicsResult::Applied) logGame(g,"已写入画质设置帧率",fps);
-                else {
-                    logGame(g,"画质设置不可用",static_cast<unsigned long>(outcome));
-                    if (outcome==GraphicsResult::MissingSettings)
-                        notify(title+label(L"尚未生成画质设置。请在游戏内保存一次画质设置，退出后再从本工具启动。",
-                            L": graphics settings are missing. Save graphics settings in the game, exit, then launch again from this app."));
-                    else notify(title+label(L"的画质设置格式无法识别，本次沿用游戏的帧率设置。",
-                        L": graphics settings format is unrecognized. The game will use its current frame rate settings."));
-                }
-            }
-        }
         if (!process && launch) {
             logGame(g,"正在启动游戏");
             process=execute(entry.path);
@@ -253,6 +212,7 @@ struct App {
             auto cfg=Config::load(file);
             lang=cfg.language();
             for (auto g:games) {
+                if (isRegistryGame(g)) continue;
                 try {
                     auto entry=cfg.get(g);
                     if (supportedInstallation(g,entry.path,installs)) {
@@ -296,7 +256,7 @@ struct App {
                 notify(regionTitle(g,lang)+L"\n"+why);
                 session->reported=true;
             }
-            if (monitor && !session && !isRegistryGame(g) && !watched[i].empty() && findRunning(g,watched[i])) request(g,false);
+            if (monitor && !session && !watched[i].empty() && findRunning(g,watched[i])) request(g,false);
         }
         if (ended && !monitor && std::ranges::none_of(sessions,[](const auto& s){ return bool(s); }))
             DestroyWindow(window);
@@ -392,11 +352,13 @@ int runApplication() {
         SetUnhandledExceptionFilter(recordUnhandledException);
         runLog.write("程序启动，进程 ID",GetCurrentProcessId());
         if (args.size()==1 && same(args.front(),L"--configure-all")) return configureAllGames();
+        const auto appIdResult=SetCurrentProcessExplicitAppUserModelID(unlockerAppId);
+        if (FAILED(appIdResult)) runLog.write("无法设置进程任务栏标识",appIdResult);
         UINT command=0;
         if (!args.empty()) {
             if (args.size()!=1) return 1;
             auto game=std::ranges::find_if(games,[&](Game g){ return same(args[0],std::wstring(L"-")+key(g)); });
-            if (game==games.end()) return 1;
+            if (game==games.end() || isRegistryGame(*game)) return 1;
             command=openGame+static_cast<UINT>(*game);
         }
         Handle singleton(CreateMutexW(nullptr,TRUE,L"Local\\HoYoFPSUnlocker.8cebf48d.Owner.v1"));

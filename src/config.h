@@ -244,6 +244,7 @@ inline std::optional<Entry> installedEntry(const Config& config,Game game,HKEY i
     return entry;
 }
 inline void shortcut(const fs::path& desktop,const fs::path& tool,Game game,const fs::path& image) {
+    if (isRegistryGame(game)) throw std::invalid_argument("This game does not support unlocker shortcuts");
     using Microsoft::WRL::ComPtr;
     ComPtr<IShellLinkW> link; winrt::check_hresult(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link)));
     ComPtr<IPersistFile> persist; winrt::check_hresult(link.As(&persist));
@@ -268,8 +269,6 @@ inline void shortcut(const fs::path& desktop,const fs::path& tool,Game game,cons
     winrt::check_hresult(persist->Save(temp,FALSE));
     for (unsigned i=1;;++i) {
         std::wstring name=clientTitle(game);
-        // Windows filenames cannot contain the colon in the English Star Rail title.
-        std::erase(name,L':');
         name+=L"【FPS解锁】";
         if (i>1) name+=L" ("+std::to_wstring(i)+L")";
         auto p=desktop/(name+L".lnk");

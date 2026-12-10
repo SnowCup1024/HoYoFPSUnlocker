@@ -146,10 +146,10 @@ int wmain(int argc,wchar_t** argv) {
         shortcut(desktop,tool,Game::PetitGlobal,internationalPetit);
         verifyLink(desktop/L"Petit Planet【FPS解锁】.lnk",Game::PetitGlobal,tool,internationalPetit);
 
-        check(setRegistryFps(Game::Honkai,144,hive)==GraphicsResult::MissingSettings,"missing Honkai settings stay missing");
+        check(setRegistryFps(Game::Honkai,240,hive)==GraphicsResult::MissingSettings,"missing Honkai settings stay missing");
         const std::string prefix="\xef\xbb\xbf";
         const auto rawGraphics=prefix+R"({"TargetFrameRateForInLevel":120, "Extra":{"TargetFrameRateForOthers":30,"id":9007199254740993}, "TargetFrameRateForOthers":60})"+'\0';
-        const auto expected=prefix+R"({"TargetFrameRateForInLevel":144, "Extra":{"TargetFrameRateForOthers":30,"id":9007199254740993}, "TargetFrameRateForOthers":144})"+'\0';
+        const auto expected=prefix+R"({"TargetFrameRateForInLevel":240, "Extra":{"TargetFrameRateForOthers":30,"id":9007199254740993}, "TargetFrameRateForOthers":240})"+'\0';
         for (auto game:{Game::Honkai,Game::HonkaiGlobal}) {
             status=RegSetKeyValueW(hive,graphicsRegistryPaths(game).primary.c_str(),honkaiGraphicsValue,REG_BINARY,
                 rawGraphics.data(),static_cast<DWORD>(rawGraphics.size()));
@@ -170,10 +170,12 @@ int wmain(int argc,wchar_t** argv) {
             data.resize(size);
             return data;
         };
-        check(setRegistryFps(Game::Honkai,144,hive)==GraphicsResult::Applied &&
+        check(setRegistryFps(Game::Honkai,144,hive)==GraphicsResult::InvalidSettings &&
+              readRegistryFps(Game::Honkai,hive).values==std::array{120,60} &&
+              setRegistryFps(Game::Honkai,240,hive)==GraphicsResult::Applied &&
               readGraphics(Game::Honkai)==expected && readGraphics(Game::HonkaiGlobal)==rawGraphics,
               "update only two FPS fields and preserve all other bytes and the other region");
-        check(setRegistryFps(Game::HonkaiGlobal,144,hive)==GraphicsResult::Applied &&
+        check(setRegistryFps(Game::HonkaiGlobal,240,hive)==GraphicsResult::Applied &&
               readGraphics(Game::HonkaiGlobal)==expected,"update the global graphics setting independently");
         check(!graphicsWithFps(R"({"TargetFrameRateForInLevel":60})",144,honkaiFpsFields) &&
               !graphicsWithFps(R"({"TargetFrameRateForInLevel":60,"TargetFrameRateForInLevel":90,"TargetFrameRateForOthers":60})",144,honkaiFpsFields),
@@ -257,6 +259,9 @@ int wmain(int argc,wchar_t** argv) {
             click(IDC_EMPTY_RESCAN);
             check(same(label(IDC_ROW_1+IDC_GAME_PATH),global.wstring()) &&
                   label(IDC_ROW_2+IDC_GAME_NAME)==L"Honkai Impact 3rd" &&
+                  label(IDC_ROW_2+IDC_GAME_PATH)==L"HKCU\\"+graphicsRegistryPaths(Game::HonkaiGlobal).primary &&
+                  label(IDC_ROW_2+IDC_GAME_FPS_VALUE)==L"240" &&
+                  !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_2+IDC_GAME_LINK)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_NAME)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_EMPTY_TITLE)), "new installations fill consecutive visible rows after rescanning");
             click(IDC_REGION_CN);
@@ -264,7 +269,7 @@ int wmain(int argc,wchar_t** argv) {
             cfg=Config::load(file);
             check(cfg.get(Game::Genshin).path==cn && cfg.get(Game::Genshin).fps==180 &&
                   cfg.get(Game::Petit).path==petit && !cfg.root.HasKey(key(Game::Honkai)) &&
-                  cfg.get(Game::GenshinGlobal).path==global && cfg.get(Game::HonkaiGlobal).path==bh3Global &&
+                  cfg.get(Game::GenshinGlobal).path==global && !cfg.root.HasKey(key(Game::HonkaiGlobal)) &&
                   cfg.root.GetNamedString(L"custom")==L"preserve","save edited entries and preserve unknown configuration");
             SendMessageW(dialog,WM_CLOSE,0,0);
             check(!IsWindowVisible(dialog),"closing settings hides the window");
@@ -272,12 +277,12 @@ int wmain(int argc,wchar_t** argv) {
             check(IsWindowVisible(dialog),"reopen the same settings window");
         }
         App watcher;
-        check(watcher.refreshWatch(file,hive) && watcher.watched[size_t(Game::HonkaiGlobal)]==bh3Global,
-              "validate persisted paths from both regions");
+        check(watcher.refreshWatch(file,hive) && watcher.watched[size_t(Game::GenshinGlobal)]==global &&
+              watcher.watched[size_t(Game::HonkaiGlobal)].empty(),"watch only adapter games");
         auto menu=watcher.makeMenu();
         wchar_t menuLabel[64]{};
-        GetMenuStringW(menu,4,menuLabel,64,MF_BYPOSITION);
-        check(menu && GetMenuItemCount(menu)==6 && same(menuLabel,L"Settings") &&
+        GetMenuStringW(menu,3,menuLabel,64,MF_BYPOSITION);
+        check(menu && GetMenuItemCount(menu)==5 && same(menuLabel,L"Settings") &&
               GetMenuItemID(menu,2)==openGame+UINT(Game::GenshinGlobal),"tray follows configured games and UI language");
         DestroyMenu(menu);
         return 0;

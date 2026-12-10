@@ -2,14 +2,19 @@
 #include "config.h"
 #include "display.h"
 #include "log.h"
+#include "registry_fps.h"
+#include "session.h"
 #include "settings_ids.h"
 #include "theme.h"
 #include <commctrl.h>
 #include <shellapi.h>
 #include <commoncontrols.h>
+#include <propkey.h>
 #include <cwchar>
 #include <optional>
 #include <vector>
+
+inline constexpr wchar_t unlockerAppId[]=L"SnowCup1024.HoYoFPSUnlocker";
 
 // The settings page is intentionally still a classic Win32 dialog with real
 // child controls.  The modern look comes from owner-draw buttons, a painted
@@ -23,7 +28,7 @@ class SettingsWindow {
     };
     enum class FeedbackKind { Hint, Info, Success, Warning, Error };
     static constexpr std::array rows{IDC_ROW_1, IDC_ROW_2, IDC_ROW_3, IDC_ROW_4};
-    static constexpr wchar_t kVersion[] = L"1.2.2";
+    static constexpr wchar_t kVersion[] = L"1.2.3";
     static constexpr int widthDip = 680;
     static constexpr int cardHeightDip = 104;
     static constexpr int cardGapDip = 8;
@@ -268,6 +273,7 @@ class SettingsWindow {
             const auto config = fs::exists(file) ? Config::load(file, true) : Config::blank();
             lang = config.language();
             for (auto game : games) {
+                if (isRegistryGame(game)) continue;
                 auto& profile = profiles[size_t(game)];
                 try {
                     const auto entry = config.get(game);
@@ -315,6 +321,12 @@ class SettingsWindow {
         bool changed = false;
         for (auto game : games) {
             auto& profile = profiles[size_t(game)];
+            if (isRegistryGame(game)) {
+                const auto path=discover(game,installations);
+                profile.path=path.wstring();
+                profile.installed=supportedInstallation(game,path,installations);
+                continue;
+            }
             profile.installed = supportedInstallation(game, profile.path, installations);
             if (profile.installed) continue;
             auto found = discover(game, installations);
@@ -335,6 +347,7 @@ class SettingsWindow {
             })) return;
         readProfiles();
         for (auto game : games) {
+            if (isRegistryGame(game)) continue;
             auto& profile = profiles[size_t(game)];
             profile.installed = supportedInstallation(game,profile.path,installations);
         }
@@ -371,7 +384,7 @@ class SettingsWindow {
         if (!dialog) return;
         rendering = true;
         visible.clear();
-        for (auto game : games)
+        for (auto game : Config::profileOrder)
             if (info(game).global == bool(region) && profiles[size_t(game)].installed)
                 visible.push_back(game);
         localize();
@@ -386,10 +399,13 @@ class SettingsWindow {
             auto& profile = profiles[size_t(game)];
             show(rows[row] + IDC_GAME_NAME, true);
             show(rows[row] + IDC_GAME_PATH, true);
-            show(rows[row] + IDC_GAME_BROWSE, true);
-            show(rows[row] + IDC_GAME_LAUNCH, true);
-            show(rows[row] + IDC_GAME_LINK, true);
             set(control(row, IDC_GAME_NAME), title(game, lang));
+            if (isRegistryGame(game)) {
+                readRegistryControls(row);
+                set(control(row, IDC_GAME_LAUNCH),label(L"启动",L"Launch"));
+                ensureIcon(game, profile.path);
+                continue;
+            }
             set(control(row, IDC_GAME_PATH), profile.path);
             updateFpsControls(row);
             const auto target=std::clamp(hz,minimumFps,maximumFps);
@@ -452,6 +468,30 @@ class SettingsWindow {
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         centered = true;
     }
+    void layoutFpsField(size_t row, int x, int y, bool editable) {
+        const int valueWidth=S(editable ? 38 : 70);
+        const int plusX=x+S(56)+valueWidth;
+        fpsFieldRects[row]={x,y,plusX+S(26),y+S(30)};
+        fpsFieldVisible[row]=true;
+        place(control(row, IDC_GAME_FPS_LABEL),x+S(8),y+S(7),S(26),S(16));
+        place(control(row, IDC_GAME_FPS_MINUS),x+S(34),y+S(1),S(22),S(28));
+        place(control(row, IDC_GAME_FPS),x+S(56),y+S(3),valueWidth,S(24),editable);
+        place(control(row, IDC_GAME_FPS_VALUE),x+S(56),y+S(3),valueWidth,S(24),!editable);
+        place(control(row, IDC_GAME_FPS_PLUS),plusX,y+S(1),S(22),S(28));
+    }
+    void layoutRegistryRow(size_t row, const RECT& card) {
+        const int x=card.left+S(16);
+        const int right=card.right-S(16);
+        const int titleX=x+S(40);
+        iconRects[row]={x,card.top+S(10),x+S(30),card.top+S(40)};
+        place(control(row, IDC_GAME_NAME),titleX,card.top+S(14),right-titleX,S(21));
+        place(control(row, IDC_GAME_PATH),x,card.top+S(47),right-x,S(19));
+        for (int field : {IDC_GAME_BROWSE,IDC_GAME_LINK,
+                 IDC_GAME_AUTO,IDC_GAME_TOGGLE_LABEL,IDC_GAME_HINT})
+            place(control(row,field),0,0,0,0,false);
+        place(control(row, IDC_GAME_LAUNCH),x,card.top+S(69),S(74),S(30));
+        layoutFpsField(row,right-S(56)-S(70)-S(26),card.top+S(69),false);
+    }
     void layoutRow(size_t row, const RECT& card, bool compact) {
         const int pad = S(16);
         const int iconSize = S(44);
@@ -475,28 +515,21 @@ class SettingsWindow {
 
         const auto game=gameAt(row);
         const auto& profile=profiles[size_t(game)];
-        const bool flexible=allowsRefreshRate(game);
         const int controlsX=card.left+pad;
         const int bottomY=card.top+S(71);
         const int linkWidth=S(136);
         const int fieldWidth=S(120);
         const int fieldX=right-fieldWidth-(compact ? 0 : linkWidth+S(10));
         const int labelX=controlsX+S(43);
-        place(control(row, IDC_GAME_AUTO),controlsX,bottomY+S(2),S(36),S(20),flexible);
+        place(control(row, IDC_GAME_AUTO),controlsX,bottomY+S(2),S(36),S(20));
         place(control(row, IDC_GAME_TOGGLE_LABEL),labelX,bottomY,
-            std::max(1,fieldX-labelX-S(6)),S(23),flexible);
-        place(control(row, IDC_GAME_HINT),fieldX,bottomY,S(98),S(22),flexible && profile.follow);
+            std::max(1,fieldX-labelX-S(6)),S(23));
+        place(control(row, IDC_GAME_HINT),fieldX,bottomY,S(98),S(22),profile.follow);
 
-        fpsFieldVisible[row]=!flexible || !profile.follow;
-        if (fpsFieldVisible[row]) {
-            const int fieldY=card.top+S(69);
-            fpsFieldRects[row]={fieldX,fieldY,fieldX+fieldWidth,fieldY+S(30)};
-            place(control(row, IDC_GAME_FPS_LABEL),fieldX+S(8),fieldY+S(7),S(26),S(16));
-            place(control(row, IDC_GAME_FPS_MINUS),fieldX+S(34),fieldY+S(1),S(22),S(28));
-            place(control(row, IDC_GAME_FPS),fieldX+S(56),fieldY+S(3),S(38),S(24),flexible);
-            place(control(row, IDC_GAME_FPS_VALUE),fieldX+S(56),fieldY+S(3),S(38),S(24),!flexible);
-            place(control(row, IDC_GAME_FPS_PLUS),fieldX+S(94),fieldY+S(1),S(22),S(28));
+        if (!profile.follow) {
+            layoutFpsField(row,fieldX,card.top+S(69),true);
         } else {
+            fpsFieldVisible[row]=false;
             fpsFieldRects[row]={};
             for (int field : {IDC_GAME_FPS_LABEL,IDC_GAME_FPS_MINUS,IDC_GAME_FPS,IDC_GAME_FPS_VALUE,IDC_GAME_FPS_PLUS})
                 place(control(row,field),0,0,0,0,false);
@@ -536,8 +569,22 @@ class SettingsWindow {
         const int top=S(16);
         const int regionY=top+S(44);
         const int cardTop=regionY+S(50);
-        const int count=int(visible.size());
-        const int contentBottom=count ? cardTop+count*height+(count-1)*S(cardGapDip) : cardTop+S(156);
+        const int left=S(marginDip),right=width-left,gap=S(cardGapDip);
+        int contentBottom=cardTop;
+        for (size_t row=0; row<visible.size(); ++row) {
+            const bool registry=isRegistryGame(gameAt(row));
+            const int rowHeight=registry ? S(cardHeightDip) : height;
+            const bool pair=registry && row+1<visible.size() && isRegistryGame(gameAt(row+1)) && width>=S(584);
+            if (pair) {
+                const int middle=(left+right-gap)/2;
+                cardRects[row]={left,contentBottom,middle,contentBottom+rowHeight};
+                cardRects[++row]={middle+gap,contentBottom,right,contentBottom+rowHeight};
+            } else {
+                cardRects[row]={left,contentBottom,right,contentBottom+rowHeight};
+            }
+            contentBottom+=rowHeight+gap;
+        }
+        contentBottom+=visible.empty() ? S(156) : -gap;
         footerTop=contentBottom+S(12);
         const int contentHeight=footerTop+S(compact ? 83 : 62);
         const int viewportHeight=std::min(contentHeight,maxHeight);
@@ -569,7 +616,6 @@ class SettingsWindow {
         place(IDC_REGION_CN, S(marginDip) + S(2), regionY + S(2), S(76), S(32));
         place(IDC_REGION_GLOBAL, S(marginDip) + S(80), regionY + S(2), S(76), S(32));
 
-        const int cardWidth = width - 2 * S(marginDip);
         if (visible.empty()) {
             for (size_t row = 0; row < rows.size(); ++row) {
                 cardRects[row] = {};
@@ -593,13 +639,13 @@ class SettingsWindow {
             place(IDC_EMPTY_LOCATE, 0, 0, 0, 0, false);
             for (size_t row = 0; row < rows.size(); ++row) {
                 if (row < visible.size()) {
-                    const int y = cardTop + int(row) * (height + S(cardGapDip));
-                    cardRects[row] = {S(marginDip), y, S(marginDip) + cardWidth, y + height};
-                    layoutRow(row,cardRects[row],compact);
+                    if (isRegistryGame(gameAt(row))) layoutRegistryRow(row,cardRects[row]);
+                    else layoutRow(row,cardRects[row],compact);
                 } else {
                     cardRects[row] = {};
                     iconRects[row] = {};
                     fpsFieldRects[row] = {};
+                    fpsFieldVisible[row] = false;
                     for (int field : {IDC_GAME_NAME, IDC_GAME_PATH, IDC_GAME_BROWSE, IDC_GAME_AUTO,
                              IDC_GAME_FPS, IDC_GAME_FPS_LABEL, IDC_GAME_LAUNCH, IDC_GAME_LINK,
                              IDC_GAME_FPS_VALUE, IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS,
@@ -609,7 +655,6 @@ class SettingsWindow {
             }
         }
         const int buttonY=footerTop+S(compact ? 32 : 10);
-        const int right = width - S(marginDip);
         const int locateWidth = S(100);
         const int rescanWidth = S(92);
         const int locateX = right - locateWidth;
@@ -881,7 +926,7 @@ class SettingsWindow {
             } else if (hasIcon) {
                 RECT icon{startX, r.top + (r.bottom - r.top - iconSize) / 2,
                     startX + iconSize, r.top + (r.bottom - r.top - iconSize) / 2 + iconSize};
-                if (id == IDC_GAME_LAUNCH) ui::drawPlay(graphics, icon, textColorValue);
+                if (isRow && field == IDC_GAME_LAUNCH) ui::drawPlay(graphics, icon, textColorValue);
                 else if (id == IDC_RESCAN || id == IDC_EMPTY_RESCAN)
                     ui::drawRefresh(graphics, icon, textColorValue);
                 else if (id == IDC_LOCATE || id == IDC_EMPTY_LOCATE)
@@ -954,13 +999,18 @@ class SettingsWindow {
     // ---------------------------------------------------------------- actions
     void apply(size_t row, bool createLink) {
         const auto game = gameAt(row);
-        const auto path = fs::path(profiles[size_t(game)].path);
+        const bool registry=isRegistryGame(game);
+        if (registry && createLink) return;
+        const auto path=registry ? discover(game,installations) : fs::path(profiles[size_t(game)].path);
         if (!supportedInstallation(game, path, installations)) {
             feedback(regionTitle(game, lang) + label(
                 L"的安装路径无法验证。", L": installation could not be verified."), FeedbackKind::Error);
             return;
         }
-        if (createLink) {
+        if (registry) {
+            execute(path);
+            feedback(label(L"已打开游戏程序。",L"Game executable launched."),FeedbackKind::Success);
+        } else if (createLink) {
             const auto started = GetTickCount64();
             PWSTR raw{};
             winrt::check_hresult(SHGetKnownFolderPath(FOLDERID_Desktop, 0, nullptr, &raw));
@@ -978,8 +1028,7 @@ class SettingsWindow {
     void updateFpsControls(size_t row) {
         const auto game = gameAt(row);
         const auto& profile = profiles[size_t(game)];
-        const bool flexible = allowsRefreshRate(game);
-        const auto field = control(row, flexible ? IDC_GAME_FPS : IDC_GAME_FPS_VALUE);
+        const auto field = control(row, IDC_GAME_FPS);
         const auto value = std::to_wstring(profile.fps);
         if (text(field) != value) {
             const bool previous = rendering;
@@ -987,10 +1036,76 @@ class SettingsWindow {
             set(field, value);
             rendering = previous;
         }
-        EnableWindow(control(row, IDC_GAME_FPS_MINUS),
-            profile.fps > (flexible ? minimumFps : starRailFps.front()));
-        EnableWindow(control(row, IDC_GAME_FPS_PLUS),
-            profile.fps < (flexible ? maximumFps : starRailFps.back()));
+        EnableWindow(control(row, IDC_GAME_FPS_MINUS),profile.fps>minimumFps);
+        EnableWindow(control(row, IDC_GAME_FPS_PLUS),profile.fps<maximumFps);
+    }
+    void showRegistryControls(size_t row,const RegistryFps& current) {
+        const auto game=gameAt(row);
+        const bool available=current.result==GraphicsResult::Applied;
+        const auto inGame=current.values[0];
+        auto value=available ? std::to_wstring(inGame) : L"—";
+        if (available && info(game).series==Series::Honkai && inGame!=current.values[1])
+            value+=L"/"+std::to_wstring(current.values[1]);
+        set(control(row, IDC_GAME_PATH),L"HKCU\\"+current.branch);
+        set(control(row, IDC_GAME_FPS_VALUE),value);
+        EnableWindow(control(row, IDC_GAME_FPS_MINUS),available && nextRegistryFps(game,inGame,-1).has_value());
+        EnableWindow(control(row, IDC_GAME_FPS_PLUS),available && nextRegistryFps(game,inGame,1).has_value());
+    }
+    void readRegistryControls(size_t row) {
+        const auto game=gameAt(row);
+        try {
+            showRegistryControls(row,readRegistryFps(game,installations));
+        } catch (const std::system_error& error) {
+            log.write("无法读取游戏注册表帧率",error.code().value());
+            showRegistryControls(row,{graphicsRegistryPaths(game).primary,GraphicsResult::InvalidSettings,{},{}});
+        }
+    }
+    void stepRegistryFps(size_t row,int direction) {
+        const auto game=gameAt(row);
+        const auto current=readRegistryFps(game,installations);
+        showRegistryControls(row,current);
+        if (current.result!=GraphicsResult::Applied) {
+            feedback(label(L"无法读取当前帧率，请在游戏内保存一次画质设置。",L"Current FPS is unavailable. Save the graphics settings in the game."),
+                FeedbackKind::Error);
+            return;
+        }
+        const auto target=nextRegistryFps(game,current.values[0],direction);
+        if (!target) return;
+        const auto honkai=info(game).series==Series::Honkai;
+        auto message=regionTitle(game,lang)+L"\n\nHKEY_CURRENT_USER\\"+current.branch+L"\n\n"
+            +label(L"当前帧率：",L"Current FPS: ")+std::to_wstring(current.values[0])+L" FPS";
+        if (honkai && current.values[0]!=current.values[1])
+            message+=label(L"（局内） / ",L" (in combat) / ")+std::to_wstring(current.values[1])
+                +label(L" FPS（局外）",L" FPS (outside combat)");
+        message+=label(L"\n目标帧率：",L"\nTarget FPS: ")+std::to_wstring(*target)+L" FPS";
+        if (honkai) message+=label(L"（局内和局外）",L" (in and outside combat)");
+        if (MessageBoxW(dialog,message.c_str(),label(L"确认修改注册表",L"Confirm registry change"),
+                MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK) {
+            log.write("已取消游戏注册表帧率修改");
+            return;
+        }
+        if (findRunning(game,profiles[size_t(game)].path)) {
+            feedback(label(L"请退出游戏后再修改帧率。",L"Close the game before changing its frame rate."),FeedbackKind::Warning);
+            return;
+        }
+        GraphicsResult result;
+        try {
+            result=setRegistryFps(game,*target,installations,&current);
+        } catch (const std::system_error& error) {
+            log.write("无法写入游戏注册表帧率",error.code().value());
+            feedback(label(L"无法写入注册表，请检查权限。",L"Could not write to the registry. Check access permissions."),FeedbackKind::Error);
+            return;
+        }
+        readRegistryControls(row);
+        if (result==GraphicsResult::Applied) {
+            const auto name=winrt::to_string(key(game))+" 已写入注册表帧率";
+            log.write(name.c_str(),static_cast<unsigned long>(*target));
+            feedback(label(L"已写入注册表。",L"Registry setting updated."),FeedbackKind::Success);
+        } else if (result==GraphicsResult::ChangedSettings) {
+            feedback(label(L"注册表设置已变化，请重新确认。",L"The registry settings changed. Confirm the new value again."),FeedbackKind::Warning);
+        } else {
+            feedback(label(L"无法写入帧率，请检查游戏画质设置。",L"Could not write FPS. Check the game's graphics settings."),FeedbackKind::Error);
+        }
     }
     void setFps(size_t row, int fps) {
         const auto game = gameAt(row);
@@ -1001,20 +1116,15 @@ class SettingsWindow {
     }
     void stepFps(size_t row, int delta) {
         const auto game = gameAt(row);
-        auto value = profiles[size_t(game)].fps;
-        if (allowsRefreshRate(game)) {
-            value = std::clamp(value + delta, minimumFps, maximumFps);
-        } else {
-            const auto current = std::ranges::find(starRailFps, normalizeFps(game, value));
-            const auto next = std::clamp(int(current - starRailFps.begin()) + delta,
-                0, int(starRailFps.size()) - 1);
-            value = starRailFps[size_t(next)];
+        if (isRegistryGame(game)) {
+            stepRegistryFps(row,delta);
+            return;
         }
-        setFps(row, value);
+        setFps(row,std::clamp(profiles[size_t(game)].fps+delta,minimumFps,maximumFps));
         updateFpsControls(row);
     }
     void editFps(size_t row, bool finish) {
-        if (rendering || !allowsRefreshRate(gameAt(row))) return;
+        if (rendering || isRegistryGame(gameAt(row))) return;
         const auto input = text(control(row, IDC_GAME_FPS));
         wchar_t* end{};
         const auto value = std::wcstol(input.c_str(), &end, 10);
@@ -1023,6 +1133,7 @@ class SettingsWindow {
         if (finish) updateFpsControls(row);
     }
     void browse(std::optional<Game> game) {
+        if (game && isRegistryGame(*game)) return;
         Microsoft::WRL::ComPtr<IFileOpenDialog> picker;
         winrt::check_hresult(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
             IID_PPV_ARGS(&picker)));
@@ -1049,7 +1160,7 @@ class SettingsWindow {
         auto path = fs::path(value.get()).lexically_normal().make_preferred();
         if (!game) {
             for (auto candidate : games) {
-                if (info(candidate).global == bool(region) &&
+                if (!isRegistryGame(candidate) && info(candidate).global == bool(region) &&
                     supportedInstallation(candidate, path, installations)) {
                     game = candidate;
                     break;
@@ -1087,6 +1198,33 @@ class SettingsWindow {
     }
 
     // ---------------------------------------------------------------- window
+    void setTaskbarIdentity(bool remove=false) {
+        Microsoft::WRL::ComPtr<IPropertyStore> store;
+        auto status=SHGetPropertyStoreForWindow(dialog,IID_PPV_ARGS(&store));
+        if (FAILED(status)) {
+            if (!remove) log.write("无法设置任务栏标识",status);
+            return;
+        }
+        if (remove) {
+            const PROPVARIANT empty{};
+            for (const auto& property : {PKEY_AppUserModel_ID,PKEY_AppUserModel_RelaunchCommand,
+                     PKEY_AppUserModel_RelaunchDisplayNameResource,PKEY_AppUserModel_RelaunchIconResource})
+                store->SetValue(property,empty);
+            return;
+        }
+        auto setProperty=[&](const PROPERTYKEY& property,std::wstring value) {
+            PROPVARIANT propertyValue{};
+            propertyValue.vt=VT_LPWSTR;
+            propertyValue.pwszVal=value.data();
+            const auto result=store->SetValue(property,propertyValue);
+            if (FAILED(result)) log.write("无法设置任务栏属性",result);
+        };
+        const auto executable=processPath(GetCurrentProcess()).wstring();
+        setProperty(PKEY_AppUserModel_RelaunchCommand,L"\""+executable+L"\"");
+        setProperty(PKEY_AppUserModel_RelaunchDisplayNameResource,L"@"+executable+L",-"+std::to_wstring(IDS_APP_NAME));
+        setProperty(PKEY_AppUserModel_RelaunchIconResource,executable+L",0");
+        setProperty(PKEY_AppUserModel_ID,unlockerAppId);
+    }
     bool initialize() {
         dpi = GetDpiForWindow(dialog);
         if (!dpi) dpi = 96;
@@ -1094,6 +1232,7 @@ class SettingsWindow {
         const auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(103));
         SendMessageW(dialog, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
         SendMessageW(dialog, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
+        setTaskbarIdentity();
         refreshTheme(true);
         for (int id : {IDC_LANGUAGE_ZH, IDC_LANGUAGE_EN, IDC_REGION_CN, IDC_REGION_GLOBAL,
                  IDC_EMPTY_RESCAN, IDC_EMPTY_LOCATE, IDC_RESCAN, IDC_LOCATE}) {
@@ -1131,8 +1270,7 @@ class SettingsWindow {
         if (!countFor(false) && countFor(true)) region = 1;
         render();
         centerWindow();
-        if (!visible.empty()) SetFocus(control(0, IDC_GAME_LAUNCH));
-        else SetFocus(GetDlgItem(dialog, IDC_EMPTY_RESCAN));
+        focusFirstControl();
         return true;
     }
     void onDpiChanged(UINT nextDpi, const RECT* suggested) {
@@ -1156,13 +1294,16 @@ class SettingsWindow {
     }
     void toggleFollow(size_t row) {
         const auto game = gameAt(row);
-        if (!allowsRefreshRate(game)) return;
+        if (isRegistryGame(game)) return;
         auto next = profiles[size_t(game)];
         next.follow = !next.follow;
         if (updateProfile(game,std::move(next))) render();
     }
     void hide() {
         ShowWindow(dialog, SW_HIDE);
+    }
+    void focusFirstControl() {
+        SetFocus(visible.empty() ? GetDlgItem(dialog,IDC_EMPTY_RESCAN) : control(0,IDC_GAME_LAUNCH));
     }
     INT_PTR dispatch(UINT message, WPARAM wp, LPARAM lp) {
         switch (message) {
@@ -1321,6 +1462,7 @@ class SettingsWindow {
             }
             break;
         case WM_NCDESTROY:
+            setTaskbarIdentity(true);
             KillTimer(dialog, 1);
             dialog = nullptr;
             break;
@@ -1422,15 +1564,13 @@ public:
         }
         ShowWindow(dialog, IsIconic(dialog) ? SW_RESTORE : SW_SHOW);
         SetForegroundWindow(dialog);
-        if (visible.empty())
-            SetFocus(GetDlgItem(dialog, IDC_EMPTY_RESCAN));
-        else
-            SetFocus(control(0, IDC_GAME_LAUNCH));
+        focusFirstControl();
         RedrawWindow(dialog, nullptr, nullptr,
             RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
     }
     bool handle(MSG& message) {
-        if (!dialog || !IsWindowVisible(dialog)) return false;
+        if (!dialog || !IsWindowVisible(dialog) ||
+            (message.hwnd!=dialog && !IsChild(dialog,message.hwnd))) return false;
         if (message.message == WM_MOUSEWHEEL && scrollLimit &&
             (message.hwnd == dialog || IsChild(dialog, message.hwnd))) {
             scrollTo(scrollOffset - MulDiv(GET_WHEEL_DELTA_WPARAM(message.wParam), S(54), WHEEL_DELTA));
