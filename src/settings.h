@@ -119,7 +119,7 @@ class SettingsWindow {
     static bool isRowId(int id, size_t& row, int& field) {
         for (size_t r = 0; r < rows.size(); ++r) {
             const int offset = id - rows[r];
-            if (offset >= 0 && offset <= IDC_GAME_FPS_CHOICE) {
+            if (offset >= 0 && offset <= IDC_GAME_TOGGLE_LABEL) {
                 row = r;
                 field = offset;
                 return true;
@@ -170,7 +170,6 @@ class SettingsWindow {
             setFont(rows[r] + IDC_GAME_BROWSE, fonts.buttonSmall);
             setFont(rows[r] + IDC_GAME_AUTO, fonts.body);
             setFont(rows[r] + IDC_GAME_FPS, fonts.fps);
-            setFont(rows[r] + IDC_GAME_FPS_CHOICE, fonts.body);
             setFont(rows[r] + IDC_GAME_FPS_LABEL, fonts.smallStrongFont);
             setFont(rows[r] + IDC_GAME_LAUNCH, fonts.button);
             setFont(rows[r] + IDC_GAME_LINK, fonts.buttonSmall);
@@ -327,13 +326,7 @@ class SettingsWindow {
     void capture(size_t row) {
         if (row >= visible.size()) return;
         auto& draft = drafts[size_t(gameAt(row))];
-        const auto game = gameAt(row);
-        auto fps = text(control(row, IDC_GAME_FPS));
-        if (!allowsRefreshRate(game)) {
-            const auto selection = SendMessageW(control(row, IDC_GAME_FPS_CHOICE), CB_GETCURSEL, 0, 0);
-            if (selection == CB_ERR) return;
-            fps = std::to_wstring(starRailFps[size_t(selection)]);
-        }
+        const auto fps = text(control(row, IDC_GAME_FPS));
         if (fps != draft.fps) {
             draft.fps = fps;
             draft.dirty = true;
@@ -398,14 +391,10 @@ class SettingsWindow {
             show(rows[row] + IDC_GAME_STATUS, true);
             set(control(row, IDC_GAME_NAME), title(game, lang));
             set(control(row, IDC_GAME_PATH), draft.path);
-            set(control(row, IDC_GAME_FPS), draft.fps);
-            if (!allowsRefreshRate(game)) {
-                auto selected = std::ranges::find_if(starRailFps,[&](int fps){
-                    return std::to_wstring(fps)==draft.fps;
-                });
-                auto index = selected==starRailFps.end() ? starRailFps.size()-1 : size_t(selected-starRailFps.begin());
-                SendMessageW(control(row, IDC_GAME_FPS_CHOICE), CB_SETCURSEL, index, 0);
-            }
+            const auto field = control(row, IDC_GAME_FPS);
+            SendMessageW(field, EM_SETREADONLY, !allowsRefreshRate(game), 0);
+            set(field, draft.fps);
+            updateFpsButtons(row);
             const auto target=std::clamp(hz,minimumFps,maximumFps);
             set(control(row, IDC_GAME_HINT), std::to_wstring(target) + L" FPS");
             SendMessageW(control(row, IDC_GAME_AUTO), BM_SETCHECK,
@@ -506,9 +495,8 @@ class SettingsWindow {
         place(control(row, IDC_GAME_TOGGLE_LABEL),labelX,bottomY,
             std::max(1,fieldX-labelX-S(6)),S(23),flexible);
         place(control(row, IDC_GAME_HINT),fieldX,bottomY,S(98),S(22),flexible && draft.follow);
-        place(control(row, IDC_GAME_FPS_CHOICE),controlsX,bottomY,S(124),S(120),!flexible);
 
-        fpsFieldVisible[row]=flexible && !draft.follow;
+        fpsFieldVisible[row]=!flexible || !draft.follow;
         if (fpsFieldVisible[row]) {
             const int fieldY=card.top+S(69);
             fpsFieldRects[row]={fieldX,fieldY,fieldX+fieldWidth,fieldY+S(30)};
@@ -599,7 +587,7 @@ class SettingsWindow {
                 for (int field : {IDC_GAME_NAME, IDC_GAME_PATH, IDC_GAME_BROWSE, IDC_GAME_AUTO,
                          IDC_GAME_FPS, IDC_GAME_FPS_LABEL, IDC_GAME_LAUNCH, IDC_GAME_LINK,
                          IDC_GAME_STATUS, IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS,
-                         IDC_GAME_HINT, IDC_GAME_TOGGLE_LABEL, IDC_GAME_FPS_CHOICE})
+                         IDC_GAME_HINT, IDC_GAME_TOGGLE_LABEL})
                     place(control(row, field), 0, 0, 0, 0, false);
             }
             emptyArt = {width / 2 - S(28), cardTop + S(2), width / 2 + S(28), cardTop + S(58)};
@@ -623,7 +611,7 @@ class SettingsWindow {
                     for (int field : {IDC_GAME_NAME, IDC_GAME_PATH, IDC_GAME_BROWSE, IDC_GAME_AUTO,
                              IDC_GAME_FPS, IDC_GAME_FPS_LABEL, IDC_GAME_LAUNCH, IDC_GAME_LINK,
                              IDC_GAME_STATUS, IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS,
-                             IDC_GAME_HINT, IDC_GAME_TOGGLE_LABEL, IDC_GAME_FPS_CHOICE})
+                             IDC_GAME_HINT, IDC_GAME_TOGGLE_LABEL})
                         place(control(row, field), 0, 0, 0, 0, false);
                 }
             }
@@ -651,7 +639,7 @@ class SettingsWindow {
         size_t row{};
         int field{};
         if (isRowId(id, row, field)) {
-            if (field == IDC_GAME_FPS_LABEL || field == IDC_GAME_FPS_MINUS ||
+            if (field == IDC_GAME_FPS || field == IDC_GAME_FPS_LABEL || field == IDC_GAME_FPS_MINUS ||
                 field == IDC_GAME_FPS_PLUS)
                 return palette.field;
             return palette.card;
@@ -1064,6 +1052,15 @@ class SettingsWindow {
                 FeedbackKind::Success);
         }
     }
+    void updateFpsButtons(size_t row) {
+        const auto game = gameAt(row);
+        const auto& fps = drafts[size_t(game)].fps;
+        const bool flexible = allowsRefreshRate(game);
+        EnableWindow(control(row, IDC_GAME_FPS_MINUS),
+            flexible || fps != std::to_wstring(starRailFps.front()));
+        EnableWindow(control(row, IDC_GAME_FPS_PLUS),
+            flexible || fps != std::to_wstring(starRailFps.back()));
+    }
     void stepFps(size_t row, int delta) {
         if (row >= visible.size()) return;
         const auto game = gameAt(row);
@@ -1071,10 +1068,18 @@ class SettingsWindow {
         int value = 0;
         for (wchar_t digit : draft.fps)
             if (digit >= L'0' && digit <= L'9') value = std::min(maximumFps, value * 10 + digit - L'0');
-        if (!value) value = minimumFps;
-        value = std::clamp(value + delta, minimumFps, maximumFps);
+        if (allowsRefreshRate(game)) {
+            if (!value) value = minimumFps;
+            value = std::clamp(value + delta, minimumFps, maximumFps);
+        } else {
+            const auto current = std::ranges::find(starRailFps, normalizeFps(game, value));
+            const auto next = std::clamp(int(current - starRailFps.begin()) + delta,
+                0, int(starRailFps.size()) - 1);
+            value = starRailFps[size_t(next)];
+        }
         set(control(row, IDC_GAME_FPS), std::to_wstring(value));
         capture(row);
+        updateFpsButtons(row);
         if (auto field = control(row, IDC_GAME_FPS)) {
             SendMessageW(field, EM_SETSEL, 0, -1);
             InvalidateRect(field, nullptr, TRUE);
@@ -1173,12 +1178,6 @@ class SettingsWindow {
                 SetWindowSubclass(GetDlgItem(dialog, id), buttonProc, UINT_PTR(id),
                     reinterpret_cast<DWORD_PTR>(this));
             }
-            const auto choices = control(row, IDC_GAME_FPS_CHOICE);
-            for (int fps : starRailFps) {
-                const auto caption = std::to_wstring(fps) + L" FPS";
-                SendMessageW(choices, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(caption.c_str()));
-            }
-            ui::clearWindowTheme(choices);
             SendMessageW(control(row, IDC_GAME_FPS), EM_SETLIMITTEXT, 3, 0);
             if (auto edit = control(row, IDC_GAME_FPS)) {
                 // The edit sits inside a painted field; remove the classic
@@ -1290,10 +1289,6 @@ class SettingsWindow {
             size_t row{};
             int field{};
             if (!isRowId(int(id), row, field) || row >= visible.size()) return FALSE;
-            if (field == IDC_GAME_FPS_CHOICE && code == CBN_SELCHANGE) {
-                handleEditChange(row);
-                return TRUE;
-            }
             if (field == IDC_GAME_FPS && code == EN_CHANGE) {
                 handleEditChange(row);
                 return TRUE;
@@ -1340,7 +1335,8 @@ class SettingsWindow {
             size_t rowIndex{};
             int fieldIndex{};
             if (isRowId(id, rowIndex, fieldIndex)) {
-                if (fieldIndex == IDC_GAME_FPS_LABEL) return reinterpret_cast<INT_PTR>(fieldBrush);
+                if (fieldIndex == IDC_GAME_FPS || fieldIndex == IDC_GAME_FPS_LABEL)
+                    return reinterpret_cast<INT_PTR>(fieldBrush);
                 return reinterpret_cast<INT_PTR>(cardBrush);
             }
             return reinterpret_cast<INT_PTR>(pageBrush);
@@ -1521,20 +1517,25 @@ public:
     bool handle(MSG& message) {
         if (!dialog || !IsWindowVisible(dialog)) return false;
         if (message.message == WM_MOUSEWHEEL && scrollLimit &&
-            (message.hwnd==dialog || IsChild(dialog,message.hwnd))) {
-            const auto focus=GetFocus();
-            size_t row{};
-            int field{};
-            if (!focus || !isRowId(GetDlgCtrlID(focus),row,field) || field!=IDC_GAME_FPS_CHOICE) {
-                scrollTo(scrollOffset-MulDiv(GET_WHEEL_DELTA_WPARAM(message.wParam),S(54),WHEEL_DELTA));
-                return true;
-            }
+            (message.hwnd == dialog || IsChild(dialog, message.hwnd))) {
+            scrollTo(scrollOffset - MulDiv(GET_WHEEL_DELTA_WPARAM(message.wParam), S(54), WHEEL_DELTA));
+            return true;
         }
         if (message.message == WM_KEYDOWN) {
             if ((GetKeyState(VK_CONTROL) & 0x8000) &&
                 (message.wParam == 'S' || message.wParam == 's')) {
                 PostMessageW(dialog, WM_COMMAND, MAKEWPARAM(IDC_SAVE, BN_CLICKED), 0);
                 return true;
+            }
+            if (message.wParam == VK_UP || message.wParam == VK_DOWN) {
+                const auto focus = GetFocus();
+                size_t row{};
+                int field{};
+                if (focus && isRowId(GetDlgCtrlID(focus), row, field) && row < visible.size() &&
+                    field == IDC_GAME_FPS && !allowsRefreshRate(gameAt(row))) {
+                    stepFps(row, message.wParam == VK_UP ? 1 : -1);
+                    return true;
+                }
             }
             if (message.wParam == VK_RETURN) {
                 const auto focus = GetFocus();
