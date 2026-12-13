@@ -49,8 +49,6 @@ EXE 同目录的 `log/` 保存最近 10 次启动器运行的 UTF-8 文本日志
 
 - 原神模块借鉴了 34736384 的 `UnlockerStub`，并将帧率控制逻辑适配到本工具。 [34736384/genshin-fps-unlock](https://github.com/34736384/genshin-fps-unlock)
 - 星布谷地模块的帧率定位与写入逻辑移植自 AizawaHikaru233 项目的 `Service/MemoryService.cs`。 [AizawaHikaru233/PetitPlanet_fps_unlock](https://github.com/AizawaHikaru233/PetitPlanet_fps_unlock)
-- 崩坏：星穹铁道的注册表位置及帧率字段参考了双服公开实现和 PCGamingWiki。 [StarRailUnlock120](https://github.com/EtherealAO/StarRailUnlock120/blob/master/Program.cs) · [PCGamingWiki](https://www.pcgamingwiki.com/wiki/Honkai%3A_Star_Rail#High_frame_rate)
-- 崩坏3的注册表格式和两个帧率字段参考了公开的国服教程及 Collapse Launcher 的设置定义。 [国服设置教程](https://www.bilibili.com/opus/296020364496028412) · [CollapseLauncher/Collapse](https://github.com/CollapseLauncher/Collapse)
 
 感谢两位项目维护者及上游贡献者。
 
