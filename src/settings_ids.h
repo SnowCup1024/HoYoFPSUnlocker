@@ -11,6 +11,11 @@
 #define IDC_FEEDBACK 212
 #define IDC_RESCAN 213
 #define IDC_LOCATE 214
+#define IDC_CONFIGURE 215
+#define IDC_REVIEW_TITLE 216
+#define IDC_REVIEW_BODY 217
+#define IDC_BACK 218
+#define IDC_CONFIRM 219
 #define IDC_ROW_1 240
 #define IDC_ROW_2 260
 #define IDC_ROW_3 280

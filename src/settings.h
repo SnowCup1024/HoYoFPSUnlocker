@@ -38,6 +38,18 @@ class SettingsWindow {
     fs::path file;
     HKEY installations = HKEY_CURRENT_USER;
     RunLog& log;
+    int (*configureAll)();
+    bool preview = false;
+    struct RegistryChange {
+        size_t row;
+        RegistryFps current;
+        int target;
+    };
+    struct Review {
+        std::optional<RegistryChange> change;
+        int previousScroll;
+    };
+    std::optional<Review> review;
     UINT firstLaunchCommand{};
     UINT configChangedMessage{};
     Language lang = Language::Chinese;
@@ -147,6 +159,11 @@ class SettingsWindow {
         setFont(IDC_EMPTY_RESCAN, fonts.bodyStrong);
         setFont(IDC_EMPTY_LOCATE, fonts.bodyStrong);
         setFont(IDC_FEEDBACK, fonts.body);
+        setFont(IDC_REVIEW_TITLE, fonts.heading);
+        setFont(IDC_REVIEW_BODY, fonts.body);
+        setFont(IDC_CONFIGURE, fonts.body);
+        setFont(IDC_BACK, fonts.body);
+        setFont(IDC_CONFIRM, fonts.bodyStrong);
         setFont(IDC_RESCAN, fonts.body);
         setFont(IDC_LOCATE, fonts.body);
         for (size_t r = 0; r < rows.size(); ++r) {
@@ -183,6 +200,7 @@ class SettingsWindow {
         iconPaths = {};
     }
     void ensureIcon(Game game, const std::wstring& path) {
+        if (preview) return;
         auto& cachedPath = iconPaths[size_t(game)];
         if (cachedPath == path) return;
         if (icons[size_t(game)]) DestroyIcon(icons[size_t(game)]);
@@ -220,11 +238,8 @@ class SettingsWindow {
             refreshFooter();
         }
     }
-    std::wstring defaultHint() const {
-        return label(L"关闭窗口后程序会留在托盘", L"The app stays in the tray after closing.");
-    }
     void refreshFooter() {
-        if (!dialog) return;
+        if (!dialog || review) return;
         std::wstring value;
         FeedbackKind kind = FeedbackKind::Hint;
         if (!feedbackMessage.empty() && GetTickCount64() < feedbackUntil) {
@@ -232,10 +247,11 @@ class SettingsWindow {
             kind = feedbackKind;
         } else {
             feedbackMessage.clear();
-            value = defaultHint();
         }
         shownFeedbackKind = kind;
         set(IDC_FEEDBACK, value);
+        show(IDC_FEEDBACK,!value.empty());
+        show(IDC_CONFIGURE,value.empty());
         if (auto field = GetDlgItem(dialog, IDC_FEEDBACK))
             InvalidateRect(field, nullptr, TRUE);
     }
@@ -252,6 +268,7 @@ class SettingsWindow {
 
     // ---------------------------------------------------------------- data
     void readProfiles() {
+        if (preview) return;
         try {
             const auto config = fs::exists(file) ? Config::load(file, true) : Config::blank();
             lang = config.language();
@@ -277,6 +294,7 @@ class SettingsWindow {
     }
     template<class Edit>
     bool persist(Edit&& edit) {
+        if (preview) return true;
         try {
             Config::update(file, edit);
             if (owner) PostMessageW(owner, configChangedMessage, 0, 0);
@@ -300,6 +318,7 @@ class SettingsWindow {
         return true;
     }
     void scan() {
+        if (preview) return;
         std::array<std::optional<fs::path>, games.size()> detected;
         bool changed = false;
         for (auto game : games) {
@@ -347,6 +366,7 @@ class SettingsWindow {
             : label(L"未检测到已安装的国服游戏", L"No installed mainland China games found"));
         set(IDC_EMPTY_RESCAN, label(L"重新检测", L"Rescan"));
         set(IDC_EMPTY_LOCATE, label(L"选择游戏程序…", L"Locate game…"));
+        set(IDC_CONFIGURE,label(L"自动配置",L"Auto setup"));
         set(IDC_RESCAN, label(L"重新检测", L"Rescan"));
         set(IDC_LOCATE, label(L"选择游戏…", L"Locate…"));
         for (size_t row = 0; row < rows.size(); ++row) {
@@ -362,6 +382,12 @@ class SettingsWindow {
     // ---------------------------------------------------------------- render
     void render() {
         if (!dialog) return;
+        if (review) {
+            layout();
+            RedrawWindow(dialog,nullptr,nullptr,RDW_INVALIDATE | RDW_ALLCHILDREN);
+            return;
+        }
+        for (int id : {IDC_REVIEW_TITLE,IDC_REVIEW_BODY,IDC_BACK,IDC_CONFIRM}) show(id,false);
         rendering = true;
         visible.clear();
         for (auto game : Config::profileOrder)
@@ -535,7 +561,18 @@ class SettingsWindow {
         }
         if (visible.empty()) contentBottom+=S(172);
         footerTop=contentBottom;
-        const int contentHeight=footerTop+S(compact ? 83 : 62);
+        if (review) {
+            headerBottom=S(56);
+            RECT bounds{0,0,right-left,0};
+            const auto body=text(GetDlgItem(dialog,IDC_REVIEW_BODY));
+            HDC dc=GetDC(dialog);
+            const auto old=SelectObject(dc,fonts.body);
+            DrawTextW(dc,body.c_str(),-1,&bounds,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX|DT_EDITCONTROL);
+            SelectObject(dc,old);
+            ReleaseDC(dialog,dc);
+            footerTop=headerBottom+S(48)+bounds.bottom;
+        }
+        const int contentHeight=footerTop+S(compact && !review ? 83 : 62);
         const int viewportHeight=std::min(contentHeight,maxHeight);
         scrollLimit=contentHeight-viewportHeight;
         scrollOffset=std::clamp(scrollOffset,0,scrollLimit);
@@ -545,6 +582,14 @@ class SettingsWindow {
         scrolling.nPage=static_cast<UINT>(viewportHeight);
         scrolling.nPos=scrollOffset;
         SetScrollInfo(dialog,SB_VERT,&scrolling,TRUE);
+        if (review) {
+            place(IDC_REVIEW_TITLE,left,S(16),right-left,S(30));
+            place(IDC_REVIEW_BODY,left,headerBottom+S(16),right-left,footerTop-headerBottom-S(20));
+            place(IDC_BACK,right-S(212),footerTop+S(14),S(100),S(34));
+            place(IDC_CONFIRM,right-S(100),footerTop+S(14),S(100),S(34));
+            resizeWindow(width,viewportHeight);
+            return;
+        }
         const int langY=S(narrow ? 5 : 10);
         place(IDC_LANGUAGE_ZH,right-S(144),langY,S(72),S(34));
         place(IDC_LANGUAGE_EN,right-S(72),langY,S(72),S(34));
@@ -596,9 +641,10 @@ class SettingsWindow {
         const bool empty = visible.empty();
         place(IDC_LOCATE, locateX, buttonY, locateWidth, S(36), !empty);
         place(IDC_RESCAN, rescanX, buttonY, rescanWidth, S(36), !empty);
+        place(IDC_CONFIGURE,left,compact ? footerTop+S(1) : buttonY,S(108),S(36),feedbackMessage.empty());
         place(IDC_FEEDBACK,S(marginDip),footerTop+S(compact ? 7 : 20),
             (compact || empty) ? right-S(marginDip)
-                : std::max(1,rescanX-S(marginDip)-S(12)),S(20));
+                : std::max(1,rescanX-S(marginDip)-S(12)),S(20),!feedbackMessage.empty());
         resizeWindow(width,viewportHeight);
     }
 
@@ -662,7 +708,7 @@ class SettingsWindow {
                 graphics.FillRectangle(&rule,S(marginDip),y,int(client.right)-2*S(marginDip),S(1));
             };
             divider(headerBottom);
-            for (size_t row = 0; row < visible.size(); ++row) {
+            for (size_t row = 0; !review && row < visible.size(); ++row) {
                 if (row) divider(cardRects[row].top);
                 if (fpsFieldVisible[row]) {
                     const RECT& field = fpsFieldRects[row];
@@ -673,7 +719,7 @@ class SettingsWindow {
                 }
             }
             // Empty state illustration.
-            if (visible.empty() && emptyArt.right > emptyArt.left) {
+            if (!review && visible.empty() && emptyArt.right > emptyArt.left) {
                 RECT monitor{emptyArt.left + S(11), emptyArt.top + S(10),
                     emptyArt.right - S(11), emptyArt.bottom - S(10)};
                 ui::drawMonitor(graphics, monitor, palette.accentStrong, 2.0f);
@@ -686,7 +732,7 @@ class SettingsWindow {
         SetViewportOrgEx(memory,0,-scrollOffset,nullptr);
         SetBkMode(memory, TRANSPARENT);
         // Game icons or letter fallbacks.
-        for (size_t row = 0; row < visible.size(); ++row) {
+        for (size_t row = 0; !review && row < visible.size(); ++row) {
             const auto game = gameAt(row);
             const RECT& tile = iconRects[row];
             if (icons[size_t(game)]) {
@@ -722,10 +768,10 @@ class SettingsWindow {
         const bool isRow = isRowId(id, row, field);
         const bool segment = id == IDC_LANGUAGE_ZH || id == IDC_LANGUAGE_EN ||
             id == IDC_REGION_CN || id == IDC_REGION_GLOBAL;
-        const bool primary = id == IDC_EMPTY_RESCAN ||
+        const bool primary = id == IDC_CONFIRM || id == IDC_EMPTY_RESCAN ||
             (isRow && field == IDC_GAME_LAUNCH);
-        const bool secondary = id == IDC_EMPTY_LOCATE;
-        const bool link = isRow && field == IDC_GAME_MORE;
+        const bool secondary = id == IDC_BACK || id == IDC_EMPTY_LOCATE;
+        const bool link = id == IDC_CONFIGURE || (isRow && field == IDC_GAME_MORE);
         const bool ghost = id == IDC_RESCAN || id == IDC_LOCATE;
         const bool stepper = isRow && (field == IDC_GAME_FPS_MINUS || field == IDC_GAME_FPS_PLUS);
         const bool toggle = isRow && field == IDC_GAME_AUTO;
@@ -750,16 +796,15 @@ class SettingsWindow {
             (id == IDC_REGION_CN && region == 0) || (id == IDC_REGION_GLOBAL && region == 1);
         const int iconSize = S(14);
         const int iconGap = S(6);
-        const bool hasIcon = primary || secondary || ghost;
+        const bool hasIcon = (primary && id != IDC_CONFIRM) || id == IDC_EMPTY_LOCATE || ghost;
         const int contentWidth = textWidth + (hasIcon ? iconSize + iconGap : 0);
         const int startX = r.left + (r.right - r.left - contentWidth) / 2;
         {
             Gdiplus::Graphics graphics(item.hDC);
             graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
             graphics.SetCompositingMode(Gdiplus::CompositingModeSourceOver);
-            Gdiplus::SolidBrush surfaceBrushGp(ui::gp(surface));
-            graphics.FillRectangle(&surfaceBrushGp, Gdiplus::RectF(float(r.left), float(r.top),
-                float(r.right - r.left), float(r.bottom - r.top)));
+            graphics.Clear(ui::gp(surface));
+            graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
             COLORREF fill = surface;
             COLORREF border = surface;
             bool useBorder = false;
@@ -787,8 +832,12 @@ class SettingsWindow {
             } else if (toggle) {
                 fill = surface;
             }
-            ui::fillRound(graphics, r, radius, fill);
-            if (useBorder) ui::strokeRound(graphics, r, radius, border, 1.0f);
+            if (fill != surface) ui::fillRound(graphics, r, radius, fill);
+            if (useBorder) {
+                RECT frame = r;
+                InflateRect(&frame,-1,-1);
+                ui::strokeRound(graphics, frame, radius, border, 1.0f);
+            }
             if (focused) {
                 RECT ring{r.left + S(1), r.top + S(1), r.right - S(1), r.bottom - S(1)};
                 ui::strokeRound(graphics, ring, std::max(2, radius - S(1)),
@@ -861,8 +910,8 @@ class SettingsWindow {
         if (id == IDC_LANGUAGE_ZH || id == IDC_LANGUAGE_EN || id == IDC_REGION_CN ||
             id == IDC_REGION_GLOBAL)
             return selected ? palette.accentStrong : palette.textSecondary;
-        if (isLinkStyle(id)) return palette.accentStrong;
-        if (id == IDC_EMPTY_LOCATE) return palette.text;
+        if (id == IDC_CONFIGURE || isLinkStyle(id)) return palette.accentStrong;
+        if (id == IDC_EMPTY_LOCATE || id == IDC_BACK) return palette.text;
         return palette.textSecondary;
     }
     // ---------------------------------------------------------------- actions
@@ -883,6 +932,11 @@ class SettingsWindow {
         if (command == 2) apply(row, true);
     }
     void apply(size_t row, bool createLink) {
+        if (preview) {
+            feedback(createLink ? label(L"已模拟创建快捷方式。",L"Simulated shortcut creation.")
+                                : label(L"已模拟启动游戏。",L"Simulated game launch."), FeedbackKind::Info);
+            return;
+        }
         const auto game = gameAt(row);
         const bool registry=isRegistryGame(game);
         if (registry && createLink) return;
@@ -936,18 +990,66 @@ class SettingsWindow {
         EnableWindow(control(row, IDC_GAME_FPS_MINUS),available && nextRegistryFps(game,inGame,-1).has_value());
         EnableWindow(control(row, IDC_GAME_FPS_PLUS),available && nextRegistryFps(game,inGame,1).has_value());
     }
+    RegistryFps currentRegistry(Game game) const {
+        if (!preview) return readRegistryFps(game,installations);
+        const int fps = profiles[size_t(game)].fps;
+        return {graphicsRegistryPaths(game).primary,GraphicsResult::Applied,{fps,fps},{}};
+    }
     void readRegistryControls(size_t row) {
         const auto game=gameAt(row);
         try {
-            showRegistryControls(row,readRegistryFps(game,installations));
+            showRegistryControls(row,currentRegistry(game));
         } catch (const std::system_error& error) {
             log.write("无法读取游戏注册表帧率",error.code().value());
             showRegistryControls(row,{graphicsRegistryPaths(game).primary,GraphicsResult::InvalidSettings,{},{}});
         }
     }
+    void beginReview(const wchar_t* titleText, const std::wstring& body,
+        std::optional<RegistryChange> change = std::nullopt) {
+        review=Review{std::move(change),scrollOffset};
+        scrollOffset=0;
+        for (HWND child=GetWindow(dialog,GW_CHILD); child; child=GetWindow(child,GW_HWNDNEXT))
+            ShowWindow(child,SW_HIDE);
+        set(IDC_REVIEW_TITLE,titleText);
+        set(IDC_REVIEW_BODY,body);
+        set(IDC_BACK,label(L"取消",L"Cancel"));
+        set(IDC_CONFIRM,preview ? label(L"模拟确认",L"Simulate") : label(L"确认",L"Confirm"));
+        render();
+        SetFocus(GetDlgItem(dialog,IDC_BACK));
+    }
+    void finishReview(bool confirmed) {
+        const auto pending=std::move(*review);
+        review.reset();
+        scrollOffset=pending.previousScroll;
+        render();
+        if (pending.change) {
+            const auto& change=*pending.change;
+            SetFocus(control(change.row,IDC_GAME_LAUNCH));
+            if (confirmed) {
+                commitRegistry(change);
+                if (preview) readRegistryControls(change.row);
+            }
+            return;
+        }
+        focusFirstControl();
+        if (!confirmed) return;
+        if (preview) {
+            feedback(label(L"已模拟自动配置。",L"Simulated auto setup."),FeedbackKind::Info);
+            return;
+        }
+        if (!configureAll) return;
+        const int result=configureAll();
+        readProfiles();
+        scan();
+        render();
+        if (owner) PostMessageW(owner,configChangedMessage,0,0);
+        if (!result) feedback(label(L"已自动配置并创建快捷方式。",L"Setup completed and shortcuts created."),FeedbackKind::Success);
+        else if (result==3) feedback(label(L"未检测到原神或星布谷地。",L"No Genshin Impact or Petit Planet found."),FeedbackKind::Warning);
+        else feedback(label(L"快捷方式创建失败，请查看日志。",L"Shortcut creation failed. Check the log."),FeedbackKind::Error);
+    }
     void stepRegistryFps(size_t row,int direction) {
         const auto game=gameAt(row);
-        const auto current=readRegistryFps(game,installations);
+        const auto current=currentRegistry(game);
         showRegistryControls(row,current);
         if (current.result!=GraphicsResult::Applied) {
             feedback(label(L"无法读取当前帧率，请在游戏内保存一次画质设置。",L"Current FPS is unavailable. Save the graphics settings in the game."),
@@ -963,13 +1065,18 @@ class SettingsWindow {
             +label(L"\n值类型：REG_BINARY（UTF-8 JSON）\n\n将写入的 JSON 字段（当前 → 目标）",
                    L"\nValue type: REG_BINARY (UTF-8 JSON)\n\nJSON fields (current → target)");
         for (size_t i=0;i<fields.size();++i) {
-            message+=L"\n"+std::wstring(fields[i]);
+            const auto field=L"\""+std::wstring(fields[i])+L"\":";
+            message+=L"\n"+field+std::to_wstring(current.values[i])+L" → "+field+std::to_wstring(*target);
             if (fields.size()>1) message+=i==0 ? label(L"（局内）",L" (in combat)") : label(L"（局外）",L" (outside combat)");
-            message+=L"\n    "+std::to_wstring(current.values[i])+L" → "+std::to_wstring(*target)+L" FPS";
         }
-        if (MessageBoxW(dialog,message.c_str(),label(L"确认修改注册表",L"Confirm registry change"),
-                MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK) {
-            log.write("已取消游戏注册表帧率修改");
+        beginReview(label(L"确认修改注册表",L"Confirm registry change"),message,RegistryChange{row,current,*target});
+    }
+    void commitRegistry(const RegistryChange& change) {
+        const auto& [row,current,target]=change;
+        const auto game=gameAt(row);
+        if (preview) {
+            profiles[size_t(game)].fps=target;
+            feedback(label(L"已模拟更新帧率。",L"Simulated FPS change."),FeedbackKind::Success);
             return;
         }
         if (findRunning(game,profiles[size_t(game)].path)) {
@@ -978,7 +1085,7 @@ class SettingsWindow {
         }
         GraphicsResult result;
         try {
-            result=setRegistryFps(game,*target,installations,&current);
+            result=setRegistryFps(game,target,installations,&current);
         } catch (const std::system_error& error) {
             log.write("无法写入游戏注册表帧率",error.code().value());
             feedback(label(L"无法写入注册表，请检查权限。",L"Could not write to the registry. Check access permissions."),FeedbackKind::Error);
@@ -987,7 +1094,7 @@ class SettingsWindow {
         readRegistryControls(row);
         if (result==GraphicsResult::Applied) {
             const auto name=winrt::to_string(key(game))+" 已写入注册表帧率";
-            log.write(name.c_str(),static_cast<unsigned long>(*target));
+            log.write(name.c_str(),static_cast<unsigned long>(target));
             feedback(label(L"已写入注册表。",L"Registry setting updated."),FeedbackKind::Success);
         } else if (result==GraphicsResult::ChangedSettings) {
             feedback(label(L"注册表设置已变化，请重新确认。",L"The registry settings changed. Confirm the new value again."),FeedbackKind::Warning);
@@ -1029,9 +1136,9 @@ class SettingsWindow {
         const COMDLG_FILTERSPEC filter{game ? info(*game).exe : label(L"游戏程序", L"Game executables"),
             pattern};
         winrt::check_hresult(picker->SetFileTypes(1, &filter));
-        winrt::check_hresult(picker->SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST));
+        winrt::check_hresult(picker->SetOptions(FOS_FORCEFILESYSTEM | FOS_DONTADDTORECENT | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST));
         winrt::check_hresult(picker->SetTitle(label(L"选择游戏程序", L"Select the game executable")));
-        if (game) {
+        if (game && !preview) {
             const auto folder = fs::path(profiles[size_t(*game)].path).parent_path();
             Microsoft::WRL::ComPtr<IShellItem> initial;
             if (SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&initial))))
@@ -1049,13 +1156,13 @@ class SettingsWindow {
         if (!game) {
             for (auto candidate : games) {
                 if (!isRegistryGame(candidate) && info(candidate).global == bool(region) &&
-                    supportedInstallation(candidate, path, installations)) {
+                    (preview ? same(path.filename().wstring(),info(candidate).exe) : supportedInstallation(candidate, path, installations))) {
                     game = candidate;
                     break;
                 }
             }
         }
-        if (!game || !supportedInstallation(*game, path, installations)) {
+        if (!game || (!preview && !supportedInstallation(*game, path, installations))) {
             feedback(label(L"无法确认这是此地区支持的游戏程序。",
                            L"This executable could not be verified for the selected region."),
                 FeedbackKind::Error);
@@ -1120,10 +1227,11 @@ class SettingsWindow {
         const auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(103));
         SendMessageW(dialog, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
         SendMessageW(dialog, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
-        setTaskbarIdentity();
+        if (preview) set(dialog, text(dialog) + L"  [预览 / Preview]");
+        else setTaskbarIdentity();
         refreshTheme(true);
         for (int id : {IDC_LANGUAGE_ZH, IDC_LANGUAGE_EN, IDC_REGION_CN, IDC_REGION_GLOBAL,
-                 IDC_EMPTY_RESCAN, IDC_EMPTY_LOCATE, IDC_RESCAN, IDC_LOCATE}) {
+                 IDC_EMPTY_RESCAN, IDC_EMPTY_LOCATE, IDC_RESCAN, IDC_LOCATE, IDC_BACK, IDC_CONFIRM, IDC_CONFIGURE}) {
             SetWindowSubclass(GetDlgItem(dialog, id), buttonProc, UINT_PTR(id),
                 reinterpret_cast<DWORD_PTR>(this));
         }
@@ -1188,9 +1296,12 @@ class SettingsWindow {
         if (updateProfile(game,std::move(next))) render();
     }
     void hide() {
+        review.reset();
         ShowWindow(dialog, SW_HIDE);
+        if (preview) PostQuitMessage(0);
     }
     void focusFirstControl() {
+        if (review) { SetFocus(GetDlgItem(dialog,IDC_BACK)); return; }
         SetFocus(visible.empty() ? GetDlgItem(dialog,IDC_EMPTY_RESCAN) : control(0,IDC_GAME_LAUNCH));
     }
     INT_PTR dispatch(UINT message, WPARAM wp, LPARAM lp) {
@@ -1203,6 +1314,18 @@ class SettingsWindow {
         case WM_COMMAND: {
             const auto id = LOWORD(wp);
             const auto code = HIWORD(wp);
+            if (review) {
+                if (id==IDCANCEL || (id==IDC_BACK && code==BN_CLICKED)) finishReview(false);
+                else if (id==IDC_CONFIRM && code==BN_CLICKED && HWND(lp)==GetDlgItem(dialog,IDC_CONFIRM))
+                    finishReview(true);
+                return TRUE;
+            }
+            if (id==IDC_CONFIGURE && code==BN_CLICKED) {
+                beginReview(label(L"自动配置",L"Auto setup"),
+                    label(L"检测两个区服的原神和星布谷地，更新安装路径并创建桌面快捷方式。已有同名快捷方式时会追加序号。",
+                          L"Detect Genshin Impact and Petit Planet in both regions, update paths and create desktop shortcuts. Duplicate names will be numbered."));
+                return TRUE;
+            }
             if (id == IDCANCEL) {
                 hide();
                 return TRUE;
@@ -1341,7 +1464,7 @@ class SettingsWindow {
             onDpiChanged(HIWORD(wp), reinterpret_cast<const RECT*>(lp));
             return TRUE;
         case WM_KEYDOWN:
-            if (wp == VK_F5) {
+            if (!review && wp == VK_F5) {
                 readProfiles();
                 scan();
                 render();
@@ -1349,7 +1472,7 @@ class SettingsWindow {
             }
             break;
         case WM_NCDESTROY:
-            setTaskbarIdentity(true);
+            if (!preview) setTaskbarIdentity(true);
             KillTimer(dialog, 1);
             dialog = nullptr;
             break;
@@ -1414,7 +1537,13 @@ class SettingsWindow {
     }
 
 public:
-    explicit SettingsWindow(RunLog& runLog) : log(runLog) {}
+    explicit SettingsWindow(RunLog& runLog, int (*configure)() = nullptr)
+        : log(runLog), configureAll(configure) {}
+    void showPreview() {
+        preview = true;
+        for (auto& profile : profiles) profile.installed = true;
+        show(nullptr, {}, 0, 0, nullptr);
+    }
     ~SettingsWindow() {
         if (dialog) DestroyWindow(dialog);
         fonts.destroy();
@@ -1435,7 +1564,7 @@ public:
             CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SETTINGS),
                 nullptr, proc, reinterpret_cast<LPARAM>(this));
             if (!dialog) winrt::throw_last_error();
-        } else {
+        } else if (!review) {
             const auto currentDpi = GetDpiForWindow(dialog);
             if (currentDpi && currentDpi != dpi) {
                 dpi = currentDpi;

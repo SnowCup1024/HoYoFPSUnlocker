@@ -26,7 +26,6 @@ void logGame(Game game,const char* message,unsigned long code=0) noexcept {
 }
 
 int configureAllGames() {
-    SetPriorityClass(GetCurrentProcess(),PROCESS_MODE_BACKGROUND_BEGIN);
     std::array<std::optional<Entry>,games.size()> entries;
     Config::update(configPath,[&](Config& config) {
         bool changed=false;
@@ -106,7 +105,7 @@ struct Session {
 };
 struct App {
     HWND window{};
-    SettingsWindow settings{runLog};
+    SettingsWindow settings{runLog,configureAllGames};
     NOTIFYICONDATAW tray{};
     UINT taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     std::array<std::unique_ptr<Session>,games.size()> sessions;
@@ -348,10 +347,24 @@ int runApplication() {
                     return runAdapter(g,std::stoul(args[2]),std::stoul(args[3]));
             return 1;
         }
+        if (args.size()==1 && same(args.front(),L"-test.debug")) {
+            SettingsWindow preview(runLog);
+            preview.showPreview();
+            MSG msg{};
+            while (GetMessageW(&msg,nullptr,0,0)>0) {
+                if (preview.handle(msg)) continue;
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            return 0;
+        }
         runLog.open(baseDir()/L"log");
         SetUnhandledExceptionFilter(recordUnhandledException);
         runLog.write("程序启动，进程 ID",GetCurrentProcessId());
-        if (args.size()==1 && same(args.front(),L"--configure-all")) return configureAllGames();
+        if (args.size()==1 && same(args.front(),L"--configure-all")) {
+            SetPriorityClass(GetCurrentProcess(),PROCESS_MODE_BACKGROUND_BEGIN);
+            return configureAllGames();
+        }
         const auto appIdResult=SetCurrentProcessExplicitAppUserModelID(unlockerAppId);
         if (FAILED(appIdResult)) runLog.write("无法设置进程任务栏标识",appIdResult);
         UINT command=0;
