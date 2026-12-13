@@ -139,28 +139,28 @@ class SettingsWindow {
             if (auto field = GetDlgItem(dialog, id)) SendMessageW(field, WM_SETFONT,
                 reinterpret_cast<WPARAM>(font), TRUE);
         };
-        setFont(IDC_LANGUAGE_ZH, fonts.buttonSmall);
-        setFont(IDC_LANGUAGE_EN, fonts.buttonSmall);
-        setFont(IDC_REGION_CN, fonts.buttonSmall);
-        setFont(IDC_REGION_GLOBAL, fonts.buttonSmall);
-        setFont(IDC_EMPTY_TITLE, fonts.emptyTitle);
-        setFont(IDC_EMPTY_RESCAN, fonts.button);
-        setFont(IDC_EMPTY_LOCATE, fonts.button);
+        setFont(IDC_LANGUAGE_ZH, fonts.body);
+        setFont(IDC_LANGUAGE_EN, fonts.body);
+        setFont(IDC_REGION_CN, fonts.body);
+        setFont(IDC_REGION_GLOBAL, fonts.body);
+        setFont(IDC_EMPTY_TITLE, fonts.heading);
+        setFont(IDC_EMPTY_RESCAN, fonts.bodyStrong);
+        setFont(IDC_EMPTY_LOCATE, fonts.bodyStrong);
         setFont(IDC_FEEDBACK, fonts.body);
-        setFont(IDC_RESCAN, fonts.buttonSmall);
-        setFont(IDC_LOCATE, fonts.buttonSmall);
+        setFont(IDC_RESCAN, fonts.body);
+        setFont(IDC_LOCATE, fonts.body);
         for (size_t r = 0; r < rows.size(); ++r) {
-            setFont(rows[r] + IDC_GAME_NAME, fonts.cardTitle);
-            setFont(rows[r] + IDC_GAME_PATH, fonts.smallFont);
+            setFont(rows[r] + IDC_GAME_NAME, fonts.heading);
+            setFont(rows[r] + IDC_GAME_PATH, fonts.body);
             setFont(rows[r] + IDC_GAME_AUTO, fonts.body);
-            setFont(rows[r] + IDC_GAME_FPS, fonts.fps);
-            setFont(rows[r] + IDC_GAME_FPS_VALUE, fonts.fps);
-            setFont(rows[r] + IDC_GAME_FPS_LABEL, fonts.smallStrongFont);
-            setFont(rows[r] + IDC_GAME_LAUNCH, fonts.button);
-            setFont(rows[r] + IDC_GAME_MORE, fonts.buttonSmall);
+            setFont(rows[r] + IDC_GAME_FPS, fonts.heading);
+            setFont(rows[r] + IDC_GAME_FPS_VALUE, fonts.heading);
+            setFont(rows[r] + IDC_GAME_FPS_LABEL, fonts.body);
+            setFont(rows[r] + IDC_GAME_LAUNCH, fonts.bodyStrong);
+            setFont(rows[r] + IDC_GAME_MORE, fonts.body);
             setFont(rows[r] + IDC_GAME_FPS_MINUS, fonts.bodyStrong);
             setFont(rows[r] + IDC_GAME_FPS_PLUS, fonts.bodyStrong);
-            setFont(rows[r] + IDC_GAME_HINT, fonts.smallFont);
+            setFont(rows[r] + IDC_GAME_HINT, fonts.body);
             setFont(rows[r] + IDC_GAME_TOGGLE_LABEL, fonts.body);
         }
     }
@@ -446,16 +446,16 @@ class SettingsWindow {
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         centered = true;
     }
-    int fpsFieldWidth() const { return S(56)+S(70)+S(26); }
+    int fpsFieldWidth() const { return S(62)+S(76)+S(26); }
     void layoutFpsField(size_t row, int x, int y, bool editable) {
-        const int valueWidth=S(70);
-        const int plusX=x+S(56)+valueWidth;
+        const int valueWidth=S(76);
+        const int plusX=x+S(62)+valueWidth;
         fpsFieldRects[row]={x,y,x+fpsFieldWidth(),y+S(30)};
         fpsFieldVisible[row]=true;
-        place(control(row, IDC_GAME_FPS_LABEL),x+S(8),y+S(7),S(26),S(16));
-        place(control(row, IDC_GAME_FPS_MINUS),x+S(34),y+S(1),S(22),S(28));
-        place(control(row, IDC_GAME_FPS),x+S(56),y+S(3),valueWidth,S(24),editable);
-        place(control(row, IDC_GAME_FPS_VALUE),x+S(56),y+S(3),valueWidth,S(24),!editable);
+        place(control(row, IDC_GAME_FPS_LABEL),x+S(8),y+S(5),S(32),S(20));
+        place(control(row, IDC_GAME_FPS_MINUS),x+S(40),y+S(1),S(22),S(28));
+        place(control(row, IDC_GAME_FPS),x+S(62),y+S(3),valueWidth,S(24),editable);
+        place(control(row, IDC_GAME_FPS_VALUE),x+S(62),y+S(3),valueWidth,S(24),!editable);
         place(control(row, IDC_GAME_FPS_PLUS),plusX,y+S(1),S(22),S(28));
     }
     void layoutRow(size_t row, const RECT& card, bool narrow) {
@@ -472,7 +472,7 @@ class SettingsWindow {
         place(control(row, IDC_GAME_NAME), contentX, top+S(13),
             std::max(1,actionsX-contentX-S(titleGapDip)), S(21));
         place(control(row, IDC_GAME_PATH), contentX, top+S(39),
-            std::max(1,(narrow ? right : actionsX-S(10))-contentX), S(18));
+            std::max(1,(narrow ? right : actionsX-S(10))-contentX), S(21));
         const int actionY = top+S(narrow ? 6 : 20);
         place(control(row, IDC_GAME_MORE), actionsX, actionY, S(54), S(30), !registry);
         place(control(row, IDC_GAME_LAUNCH), launchX, actionY, S(launchWidthDip), S(30));
@@ -589,8 +589,8 @@ class SettingsWindow {
             }
         }
         const int buttonY=footerTop+S(compact ? 32 : 10);
-        const int locateWidth = S(100);
-        const int rescanWidth = S(92);
+        const int locateWidth = S(110);
+        const int rescanWidth = S(100);
         const int locateX = right - locateWidth;
         const int rescanX = locateX - S(8) - rescanWidth;
         const bool empty = visible.empty();
@@ -625,7 +625,7 @@ class SettingsWindow {
             if (row >= visible.size()) return palette.textSecondary;
             if (field == IDC_GAME_NAME || field == IDC_GAME_TOGGLE_LABEL) return palette.text;
             if (field == IDC_GAME_PATH || field == IDC_GAME_HINT) return palette.textSecondary;
-            if (field == IDC_GAME_FPS_LABEL) return palette.textTertiary;
+            if (field == IDC_GAME_FPS_LABEL) return palette.textSecondary;
         }
         return palette.text;
     }
@@ -696,7 +696,7 @@ class SettingsWindow {
                 const std::wstring titleText = title(game, lang);
                 std::wstring initial = titleText.substr(0, 1);
                 auto old = SelectObject(memory,
-                    fonts.cardTitle ? fonts.cardTitle : GetStockObject(DEFAULT_GUI_FONT));
+                    fonts.heading ? fonts.heading : GetStockObject(DEFAULT_GUI_FONT));
                 SetTextColor(memory, palette.accentStrong);
                 RECT letter = tile;
                 DrawTextW(memory, initial.c_str(), -1, &letter,
@@ -733,9 +733,8 @@ class SettingsWindow {
         const int radius = S(3);
         int textWidth = 0;
         std::wstring caption = text(item.hwndItem);
-        HFONT textFont = primary || secondary ? fonts.button : fonts.buttonSmall;
+        HFONT textFont = primary || secondary ? fonts.bodyStrong : fonts.body;
         if (stepper) textFont = fonts.bodyStrong;
-        if (toggle) textFont = fonts.body;
         if (!toggle) {
             HDC measureDc = GetDC(item.hwndItem);
             auto old = SelectObject(measureDc, textFont ? textFont : GetStockObject(DEFAULT_GUI_FONT));

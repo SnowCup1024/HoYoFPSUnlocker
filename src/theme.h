@@ -239,19 +239,12 @@ inline bool hasFont(const wchar_t* face) {
 }
 
 struct Fonts {
-    HFONT cardTitle{};
+    HFONT heading{};
     HFONT body{};
     HFONT bodyStrong{};
-    HFONT smallFont{};
-    HFONT smallStrongFont{};
-    HFONT button{};
-    HFONT buttonSmall{};
-    HFONT fps{};
-    HFONT emptyTitle{};
 
     void destroy() {
-        for (HFONT* font : {&cardTitle, &body, &bodyStrong, &smallFont,
-                 &smallStrongFont, &button, &buttonSmall, &fps, &emptyTitle}) {
+        for (HFONT* font : {&heading, &body, &bodyStrong}) {
             if (*font) DeleteObject(*font);
             *font = nullptr;
         }
@@ -272,17 +265,9 @@ struct Fonts {
         destroy();
         const wchar_t* textFace = chinese ? L"Microsoft YaHei UI" :
             (hasFont(L"Segoe UI Variable Text") ? L"Segoe UI Variable Text" : L"Segoe UI");
-        const wchar_t* displayFace = chinese ? L"Microsoft YaHei UI" :
-            (hasFont(L"Segoe UI Variable Display") ? L"Segoe UI Variable Display" : textFace);
-        cardTitle = createFont(displayFace, 116, FW_SEMIBOLD, dpi);
-        body = createFont(textFace, 94, FW_NORMAL, dpi);
-        bodyStrong = createFont(textFace, 94, FW_SEMIBOLD, dpi);
-        smallFont = createFont(textFace, 86, FW_NORMAL, dpi);
-        smallStrongFont = createFont(textFace, 86, FW_SEMIBOLD, dpi);
-        button = createFont(textFace, 96, FW_SEMIBOLD, dpi);
-        buttonSmall = createFont(textFace, 88, FW_SEMIBOLD, dpi);
-        fps = createFont(textFace, 108, FW_SEMIBOLD, dpi);
-        emptyTitle = createFont(displayFace, 136, FW_SEMIBOLD, dpi);
+        heading = createFont(textFace, 116, FW_SEMIBOLD, dpi);
+        body = createFont(textFace, 100, FW_NORMAL, dpi);
+        bodyStrong = createFont(textFace, 100, FW_SEMIBOLD, dpi);
     }
 };
 
