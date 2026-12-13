@@ -164,6 +164,21 @@ inline void drawPlay(Gdiplus::Graphics& g, const RECT& r, COLORREF color) {
     g.FillPolygon(&brush, points, 3);
 }
 
+inline void drawSliders(Gdiplus::Graphics& g, const RECT& r, COLORREF color) {
+    const float w=float(r.right-r.left), h=float(r.bottom-r.top);
+    Gdiplus::Pen pen(gp(color),std::max(1.4f,h/10));
+    pen.SetStartCap(Gdiplus::LineCapRound);
+    pen.SetEndCap(Gdiplus::LineCapRound);
+    for (int i=0; i<2; ++i) {
+        const float x=r.left+w*(i ? 0.68f : 0.32f);
+        const float y=r.top+h*(i ? 0.72f : 0.28f);
+        const float radius=h*0.13f;
+        g.DrawLine(&pen,r.left+w*0.08f,y,x-radius,y);
+        g.DrawLine(&pen,x+radius,y,r.right-w*0.08f,y);
+        g.DrawEllipse(&pen,x-radius,y-radius,2*radius,2*radius);
+    }
+}
+
 inline void drawRefresh(Gdiplus::Graphics& g, const RECT& r, COLORREF color) {
     const float x = float(r.left), y = float(r.top), w = float(r.right - r.left),
         h = float(r.bottom - r.top);

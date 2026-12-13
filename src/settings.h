@@ -484,13 +484,33 @@ class SettingsWindow {
         place(control(row, IDC_GAME_FPS_VALUE),x+S(62),y+S(3),valueWidth,S(24),!editable);
         place(control(row, IDC_GAME_FPS_PLUS),plusX,y+S(1),S(22),S(28));
     }
-    void layoutRow(size_t row, const RECT& card, bool narrow) {
+    int registryControlsWidth() const {
+        return fpsFieldWidth()+S(12)+S(launchWidthDip);
+    }
+    void layoutRow(size_t row, const RECT& card, bool narrow, bool paired) {
         const auto game=gameAt(row);
         const auto& profile=profiles[size_t(game)];
         const bool registry=isRegistryGame(game);
         const bool follow=!registry && profile.follow;
-        const int iconSize = S(gameIconDip);
         const int left = card.left, right = card.right, top = card.top;
+        if (registry && (paired || right-left >= registryControlsWidth()+S(282))) {
+            const int iconSize = S(paired ? 26 : gameIconDip);
+            const int nameX = left+iconSize+S(gameIconGapDip);
+            const int pathX = paired ? left : nameX;
+            const int controlsY = top+S(paired ? 74 : 21);
+            const int launchX = right-S(launchWidthDip);
+            const int fpsX = paired ? left : right-registryControlsWidth();
+            const int textEnd = paired ? right : fpsX-S(12);
+            iconRects[row]={left,top+S(14),left+iconSize,top+S(14)+iconSize};
+            place(control(row,IDC_GAME_NAME),nameX,top+S(paired ? 16 : 12),textEnd-nameX,S(22));
+            place(control(row,IDC_GAME_PATH),pathX,top+S(paired ? 45 : 37),textEnd-pathX,S(21));
+            layoutFpsField(row,fpsX,controlsY,false);
+            place(control(row,IDC_GAME_LAUNCH),launchX,controlsY,S(launchWidthDip),S(30));
+            for (int field : {IDC_GAME_AUTO,IDC_GAME_TOGGLE_LABEL,IDC_GAME_HINT,IDC_GAME_MORE})
+                show(rows[row]+field,false);
+            return;
+        }
+        const int iconSize = S(gameIconDip);
         iconRects[row] = {left, top+S(16), left+iconSize, top+S(16)+iconSize};
         const int contentX = left + iconSize + S(gameIconGapDip);
         const int launchX = right - S(launchWidthDip);
@@ -555,8 +575,19 @@ class SettingsWindow {
         headerBottom=S(narrow ? 88 : 54);
         const int cardTop=headerBottom;
         int contentBottom=cardTop;
+        const int middle=width/2, inset=S(16);
         for (size_t row=0; row<visible.size(); ++row) {
-            cardRects[row]={left,contentBottom,right,contentBottom+S(108)};
+            const bool registry=isRegistryGame(gameAt(row));
+            if (registry && row+1<visible.size() && isRegistryGame(gameAt(row+1)) &&
+                middle-left-inset>=registryControlsWidth()) {
+                const int bottom=contentBottom+S(120);
+                cardRects[row]={left,contentBottom,middle-inset,bottom};
+                cardRects[++row]={middle+inset,contentBottom,right,bottom};
+                contentBottom=bottom;
+                continue;
+            }
+            const bool inlineControls=registry && right-left>=registryControlsWidth()+S(282);
+            cardRects[row]={left,contentBottom,right,contentBottom+S(inlineControls ? 72 : 108)};
             contentBottom=cardRects[row].bottom;
         }
         if (visible.empty()) contentBottom+=S(172);
@@ -619,7 +650,7 @@ class SettingsWindow {
             place(IDC_EMPTY_LOCATE, 0, 0, 0, 0, false);
             for (size_t row = 0; row < rows.size(); ++row) {
                 if (row < visible.size()) {
-                    layoutRow(row,cardRects[row],narrow);
+                    layoutRow(row,cardRects[row],narrow,cardRects[row].right-cardRects[row].left < right-left);
                 } else {
                     cardRects[row] = {};
                     iconRects[row] = {};
@@ -709,7 +740,11 @@ class SettingsWindow {
             };
             divider(headerBottom);
             for (size_t row = 0; !review && row < visible.size(); ++row) {
-                if (row) divider(cardRects[row].top);
+                const RECT& card=cardRects[row];
+                if (card.left>S(marginDip)) {
+                    graphics.FillRectangle(&rule,int(card.left)-S(16),int(card.top)+S(14),
+                        S(1),int(card.bottom-card.top)-2*S(14));
+                } else if (row) divider(card.top);
                 if (fpsFieldVisible[row]) {
                     const RECT& field = fpsFieldRects[row];
                     const bool focused = GetFocus() == control(row, IDC_GAME_FPS);
@@ -796,7 +831,7 @@ class SettingsWindow {
             (id == IDC_REGION_CN && region == 0) || (id == IDC_REGION_GLOBAL && region == 1);
         const int iconSize = S(14);
         const int iconGap = S(6);
-        const bool hasIcon = (primary && id != IDC_CONFIRM) || id == IDC_EMPTY_LOCATE || ghost;
+        const bool hasIcon = (primary && id != IDC_CONFIRM) || id == IDC_EMPTY_LOCATE || ghost || id == IDC_CONFIGURE;
         const int contentWidth = textWidth + (hasIcon ? iconSize + iconGap : 0);
         const int startX = r.left + (r.right - r.left - contentWidth) / 2;
         {
@@ -876,6 +911,8 @@ class SettingsWindow {
                 RECT icon{startX, r.top + (r.bottom - r.top - iconSize) / 2,
                     startX + iconSize, r.top + (r.bottom - r.top - iconSize) / 2 + iconSize};
                 if (isRow && field == IDC_GAME_LAUNCH) ui::drawPlay(graphics, icon, textColorValue);
+                else if (id == IDC_CONFIGURE)
+                    ui::drawSliders(graphics, icon, textColorValue);
                 else if (id == IDC_RESCAN || id == IDC_EMPTY_RESCAN)
                     ui::drawRefresh(graphics, icon, textColorValue);
                 else if (id == IDC_LOCATE || id == IDC_EMPTY_LOCATE)
@@ -1322,8 +1359,8 @@ class SettingsWindow {
             }
             if (id==IDC_CONFIGURE && code==BN_CLICKED) {
                 beginReview(label(L"自动配置",L"Auto setup"),
-                    label(L"检测两个区服的原神和星布谷地，更新安装路径并创建桌面快捷方式。已有同名快捷方式时会追加序号。",
-                          L"Detect Genshin Impact and Petit Planet in both regions, update paths and create desktop shortcuts. Duplicate names will be numbered."));
+                    label(L"检测两个区服的原神和星布谷地，更新安装路径并创建桌面快捷方式。\n已有同名快捷方式时会追加序号。",
+                          L"Detect Genshin Impact and Petit Planet in both regions, update paths and create desktop shortcuts.\nDuplicate names will be numbered."));
                 return TRUE;
             }
             if (id == IDCANCEL) {
