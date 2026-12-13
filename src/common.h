@@ -49,14 +49,11 @@ inline const wchar_t* key(Game g) { return info(g).key; }
 inline const wchar_t* tr(Language lang,const wchar_t* zh,const wchar_t* en) {
     return lang==Language::English ? en : zh;
 }
-inline const wchar_t* title(Game g,Language lang=Language::Chinese) {
-    return tr(lang,info(g).chinese,info(g).english);
-}
 inline const wchar_t* clientTitle(Game game) {
     return info(game).global ? info(game).english : info(game).chinese;
 }
 inline std::wstring regionTitle(Game g,Language lang) {
-    return std::wstring(title(g,lang)) +
+    return std::wstring(clientTitle(g)) +
         (info(g).global ? tr(lang,L"（国际服）",L" (Global)") : tr(lang,L"（国服）",L" (Mainland China)"));
 }
 inline bool same(const std::wstring& a,const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) == 0; }

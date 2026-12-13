@@ -405,7 +405,7 @@ class SettingsWindow {
             const auto& profile = profiles[size_t(game)];
             show(rows[row] + IDC_GAME_NAME, true);
             show(rows[row] + IDC_GAME_PATH, true);
-            set(control(row, IDC_GAME_NAME), title(game, lang));
+            set(control(row, IDC_GAME_NAME), clientTitle(game));
             ensureIcon(game, profile.path);
             if (isRegistryGame(game)) {
                 readRegistryControls(row);
@@ -494,16 +494,15 @@ class SettingsWindow {
         const bool follow=!registry && profile.follow;
         const int left = card.left, right = card.right, top = card.top;
         if (registry && (paired || right-left >= registryControlsWidth()+S(282))) {
-            const int iconSize = S(paired ? 26 : gameIconDip);
+            const int iconSize = S(gameIconDip);
             const int nameX = left+iconSize+S(gameIconGapDip);
-            const int pathX = paired ? left : nameX;
             const int controlsY = top+S(paired ? 74 : 21);
             const int launchX = right-S(launchWidthDip);
             const int fpsX = paired ? left : right-registryControlsWidth();
             const int textEnd = paired ? right : fpsX-S(12);
             iconRects[row]={left,top+S(14),left+iconSize,top+S(14)+iconSize};
-            place(control(row,IDC_GAME_NAME),nameX,top+S(paired ? 16 : 12),textEnd-nameX,S(22));
-            place(control(row,IDC_GAME_PATH),pathX,top+S(paired ? 45 : 37),textEnd-pathX,S(21));
+            place(control(row,IDC_GAME_NAME),nameX,top+S(13),textEnd-nameX,S(22));
+            place(control(row,IDC_GAME_PATH),nameX,top+S(39),textEnd-nameX,S(21));
             layoutFpsField(row,fpsX,controlsY,false);
             place(control(row,IDC_GAME_LAUNCH),launchX,controlsY,S(launchWidthDip),S(30));
             for (int field : {IDC_GAME_AUTO,IDC_GAME_TOGGLE_LABEL,IDC_GAME_HINT,IDC_GAME_MORE})
@@ -774,7 +773,7 @@ class SettingsWindow {
                 DrawIconEx(memory, tile.left, tile.top, icons[size_t(game)],
                     tile.right - tile.left, tile.bottom - tile.top, 0, nullptr, DI_NORMAL);
             } else {
-                const std::wstring titleText = title(game, lang);
+                const std::wstring titleText = clientTitle(game);
                 std::wstring initial = titleText.substr(0, 1);
                 auto old = SelectObject(memory,
                     fonts.heading ? fonts.heading : GetStockObject(DEFAULT_GUI_FONT));
@@ -952,6 +951,50 @@ class SettingsWindow {
         return palette.textSecondary;
     }
     // ---------------------------------------------------------------- actions
+    void openLocation(size_t row) {
+        const auto game=gameAt(row);
+        const bool registry=isRegistryGame(game);
+        const auto& path=profiles[size_t(game)].path;
+        if (!registry && path.empty()) return;
+        if (preview) {
+            feedback(label(L"预览模式不会打开外部窗口。",L"Preview does not open external windows."),FeedbackKind::Info);
+            return;
+        }
+        if (!registry) {
+            PIDLIST_ABSOLUTE item{};
+            if (SUCCEEDED(SHParseDisplayName(path.c_str(),nullptr,&item,0,nullptr))) {
+                const auto result=SHOpenFolderAndSelectItems(item,0,nullptr,0);
+                CoTaskMemFree(item);
+                if (SUCCEEDED(result)) return;
+            }
+            feedback(label(L"无法定位游戏程序。",L"Could not locate the game executable."),FeedbackKind::Error);
+            return;
+        }
+
+        const auto branch=graphicsRegistryPaths(game).primary;
+        HKEY keyHandle{};
+        if (RegOpenKeyExW(installations,branch.c_str(),0,KEY_QUERY_VALUE,&keyHandle)!=ERROR_SUCCESS) {
+            feedback(label(L"注册表项不存在或无法访问。",L"Registry key missing or inaccessible."),FeedbackKind::Warning);
+            return;
+        }
+        RegCloseKey(keyHandle);
+        // Regedit reads LastKey when starting a new instance.
+        const auto location=L"HKEY_CURRENT_USER\\"+branch;
+        wchar_t windows[MAX_PATH]{};
+        const auto length=GetSystemWindowsDirectoryW(windows,MAX_PATH);
+        if (length && length<MAX_PATH && RegSetKeyValueW(HKEY_CURRENT_USER,
+                L"Software\\Microsoft\\Windows\\CurrentVersion\\Applets\\Regedit",L"LastKey",REG_SZ,
+                location.c_str(),DWORD((location.size()+1)*sizeof(wchar_t)))==ERROR_SUCCESS) {
+            try {
+                execute(fs::path(windows)/L"regedit.exe",L"/m");
+                return;
+            } catch (const std::system_error& error) {
+                if (error.code().value()==ERROR_CANCELLED) return;
+                log.write("无法打开注册表编辑器",error.code().value());
+            }
+        }
+        feedback(label(L"无法打开注册表编辑器。",L"Could not open Registry Editor."),FeedbackKind::Error);
+    }
     void showMore(size_t row) {
         const auto game = gameAt(row);
         if (isRegistryGame(game)) return;
@@ -1273,6 +1316,7 @@ class SettingsWindow {
                 reinterpret_cast<DWORD_PTR>(this));
         }
         for (size_t row = 0; row < rows.size(); ++row) {
+            SetWindowSubclass(control(row,IDC_GAME_PATH),pathProc,0,reinterpret_cast<DWORD_PTR>(this));
             for (int field : {IDC_GAME_AUTO, IDC_GAME_LAUNCH, IDC_GAME_MORE,
                      IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS}) {
                 const int id = rows[row] + field;
@@ -1396,6 +1440,10 @@ class SettingsWindow {
             size_t row{};
             int field{};
             if (!isRowId(int(id), row, field) || row >= visible.size()) return FALSE;
+            if (field == IDC_GAME_PATH && code == STN_CLICKED) {
+                openLocation(row);
+                return TRUE;
+            }
             if (field == IDC_GAME_FPS && code == EN_CHANGE) {
                 editFps(row,false);
                 return TRUE;
@@ -1515,6 +1563,55 @@ class SettingsWindow {
             break;
         }
         return FALSE;
+    }
+    void paintPath(HWND field,HDC dc) const {
+        RECT bounds{};
+        GetClientRect(field,&bounds);
+        FillRect(dc,&bounds,cardBrush);
+        const auto old=SelectObject(dc,fonts.body);
+        SetBkMode(dc,TRANSPARENT);
+        SetTextColor(dc,palette.textSecondary);
+        auto value=text(field);
+        // Font fallback can make CJK glyphs wider than the native static control predicts.
+        const auto fits=[&](const std::wstring& line) {
+            RECT size{};
+            DrawTextW(dc,line.c_str(),-1,&size,DT_NOPREFIX|DT_SINGLELINE|DT_CALCRECT);
+            return size.right<=bounds.right-S(2);
+        };
+        const auto slash=value.rfind(L'\\');
+        if (slash!=std::wstring::npos && !fits(value)) {
+            const auto suffix=L"..."+value.substr(slash);
+            size_t low=0, high=slash;
+            while (low<high) {
+                const auto mid=(low+high+1)/2;
+                if (fits(value.substr(0,mid)+suffix)) low=mid;
+                else high=mid-1;
+            }
+            if (low && IS_HIGH_SURROGATE(value[low-1])) --low;
+            value=value.substr(0,low)+suffix;
+        }
+        DrawTextW(dc,value.c_str(),-1,&bounds,DT_NOPREFIX|DT_SINGLELINE|DT_END_ELLIPSIS);
+        SelectObject(dc,old);
+    }
+    static LRESULT CALLBACK pathProc(HWND hwnd,UINT message,WPARAM wp,LPARAM lp,
+        UINT_PTR id,DWORD_PTR ref) {
+        auto self=reinterpret_cast<SettingsWindow*>(ref);
+        if (message==WM_PAINT) {
+            PAINTSTRUCT ps{};
+            if (auto dc=BeginPaint(hwnd,&ps)) self->paintPath(hwnd,dc);
+            EndPaint(hwnd,&ps);
+            return 0;
+        }
+        if (message==WM_PRINTCLIENT) {
+            self->paintPath(hwnd,reinterpret_cast<HDC>(wp));
+            return 0;
+        }
+        if (message==WM_SETCURSOR && GetWindowTextLengthW(hwnd)>0) {
+            SetCursor(LoadCursorW(nullptr,IDC_HAND));
+            return TRUE;
+        }
+        if (message==WM_NCDESTROY) RemoveWindowSubclass(hwnd,pathProc,id);
+        return DefSubclassProc(hwnd,message,wp,lp);
     }
     static LRESULT CALLBACK buttonProc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp,
         UINT_PTR id, DWORD_PTR ref) {
