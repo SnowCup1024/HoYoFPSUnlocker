@@ -3,7 +3,7 @@
 适用于 Windows x64 的二次元游戏帧率解锁工具。
 ## 快速配置
 
-解压运行包，进入 HoYoFPSUnlocker 文件夹并双击 `HoYoFPSUnlocker.exe`。程序在后台运行。右键托盘图标选择「设置」打开窗口。国服和国际服标签页只显示已验证安装的游戏。原神和星布谷地支持启动游戏、创建快捷方式及手动选择游戏程序，配置改动会自动写入 `Config.json`。安装新游戏后可点击「重新检测」。
+解压运行包，进入 HoYoFPSUnlocker 文件夹并双击 `HoYoFPSUnlocker.exe`。程序在后台运行。右键托盘图标选择「设置」打开窗口。国服和国际服标签页只显示已验证安装的游戏。原神和星布谷地可直接启动，也可在各自的「更多」菜单中更换路径或创建桌面快捷方式，配置改动会自动写入 `Config.json`。安装新游戏后可点击「重新检测」。
 
 解压后双击 `自动配置并生成快捷方式.bat`。脚本只读取安装登记，自动为检测到的原神和星布谷地填写配置路径并创建桌面快捷方式。窗口会显示执行结果，失败详情可查看 `log/`。
 
@@ -37,7 +37,7 @@ EXE 同目录的 `log/` 保存最近 10 次启动器运行的 UTF-8 文本日志
 
 ## 构建与验证
 
-安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在源码目录运行 `build.cmd` 生成 `dist/HoYoFPSUnlocker-1.3.0-win-x64.zip`，构建文件位于 `build/`。
+安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在源码目录运行 `build.cmd` 生成 `dist/HoYoFPSUnlocker-2.0.0-beta.1-win-x64.zip`，构建文件位于 `build/`。
 
 运行 `build.cmd test` 可验证安装识别、配置迁移、快捷方式、双语界面、注册表帧率设置和日志轮换。测试使用临时安装样本。
 

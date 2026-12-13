@@ -82,7 +82,7 @@ inline Palette makePalette(bool highContrast = false) {
         p.shadow = p.cardBorder;
         return p;
     }
-    p.page = RGB(243, 243, 245);
+    p.page = RGB(255, 255, 255);
     p.card = RGB(255, 255, 255);
     p.cardBorder = RGB(226, 226, 231);
     p.text = RGB(25, 25, 29);
@@ -95,7 +95,7 @@ inline Palette makePalette(bool highContrast = false) {
     p.primary = RGB(4, 120, 87);
     p.primaryHover = RGB(6, 95, 70);
     p.primaryPressed = RGB(4, 80, 60);
-    p.surface2 = RGB(236, 236, 240);
+    p.surface2 = RGB(255, 255, 255);
     p.field = RGB(255, 255, 255);
     p.fieldBorder = RGB(214, 214, 222);
     p.ghostHover = RGB(240, 240, 244);
@@ -154,13 +154,6 @@ inline void strokeRound(Gdiplus::Graphics& g, const RECT& r, int radius, COLORRE
     g.DrawPath(&pen, &path);
 }
 
-inline void fillCircle(Gdiplus::Graphics& g, int cx, int cy, int radius, COLORREF color,
-    BYTE alpha = 255) {
-    Gdiplus::SolidBrush brush(gp(color, alpha));
-    g.FillEllipse(&brush, Gdiplus::RectF(float(cx - radius), float(cy - radius),
-        float(radius * 2), float(radius * 2)));
-}
-
 inline void drawPlay(Gdiplus::Graphics& g, const RECT& r, COLORREF color) {
     const float x = float(r.left), y = float(r.top), w = float(r.right - r.left),
         h = float(r.bottom - r.top);
@@ -201,20 +194,6 @@ inline void drawFolder(Gdiplus::Graphics& g, const RECT& r, COLORREF color) {
     g.DrawPath(&pen, &path);
 }
 
-inline void drawLink(Gdiplus::Graphics& g, const RECT& r, COLORREF color) {
-    const float x = float(r.left), y = float(r.top), w = float(r.right - r.left),
-        h = float(r.bottom - r.top);
-    Gdiplus::Pen pen(gp(color), std::max(1.3f, h / 10));
-    pen.SetStartCap(Gdiplus::LineCapRound);
-    pen.SetEndCap(Gdiplus::LineCapRound);
-    g.DrawArc(&pen, Gdiplus::RectF(x + w * 0.08f, y + h * 0.44f, w * 0.46f, h * 0.42f),
-        270.0f, 180.0f);
-    g.DrawArc(&pen, Gdiplus::RectF(x + w * 0.48f, y + h * 0.14f, w * 0.44f, h * 0.42f),
-        90.0f, 180.0f);
-    g.DrawLine(&pen, Gdiplus::PointF(x + w * 0.42f, y + h * 0.58f),
-        Gdiplus::PointF(x + w * 0.60f, y + h * 0.42f));
-}
-
 inline void drawMonitor(Gdiplus::Graphics& g, const RECT& r, COLORREF color, float width) {
     const float x = float(r.left), y = float(r.top), w = float(r.right - r.left),
         h = float(r.bottom - r.top);
@@ -241,22 +220,6 @@ inline void drawMonitor(Gdiplus::Graphics& g, const RECT& r, COLORREF color, flo
     }
 }
 
-inline void drawAppMark(Gdiplus::Graphics& g, const RECT& r) {
-    fillRound(g, r, std::max(4, int(r.right - r.left) / 4), RGB(16, 27, 38));
-    const int w = r.right - r.left;
-    const int h = r.bottom - r.top;
-    const int bar = std::max(2, w / 9);
-    const int gap = std::max(1, w / 14);
-    const int base = r.bottom - h / 4;
-    const int heights[] = {h / 3, h / 2, h / 8};
-    int x = r.left + w / 5;
-    for (int i = 0; i < 3; ++i) {
-        RECT barRect{x, base - heights[i], x + bar, base};
-        fillRound(g, barRect, bar / 2, RGB(52, 211, 153));
-        x += bar + gap;
-    }
-}
-
 inline int CALLBACK fontEnumProc(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM data) {
     *reinterpret_cast<bool*>(data) = true;
     return 0;
@@ -276,8 +239,6 @@ inline bool hasFont(const wchar_t* face) {
 }
 
 struct Fonts {
-    HFONT title{};
-    HFONT subtitle{};
     HFONT cardTitle{};
     HFONT body{};
     HFONT bodyStrong{};
@@ -289,7 +250,7 @@ struct Fonts {
     HFONT emptyTitle{};
 
     void destroy() {
-        for (HFONT* font : {&title, &subtitle, &cardTitle, &body, &bodyStrong, &smallFont,
+        for (HFONT* font : {&cardTitle, &body, &bodyStrong, &smallFont,
                  &smallStrongFont, &button, &buttonSmall, &fps, &emptyTitle}) {
             if (*font) DeleteObject(*font);
             *font = nullptr;
@@ -313,8 +274,6 @@ struct Fonts {
             (hasFont(L"Segoe UI Variable Text") ? L"Segoe UI Variable Text" : L"Segoe UI");
         const wchar_t* displayFace = chinese ? L"Microsoft YaHei UI" :
             (hasFont(L"Segoe UI Variable Display") ? L"Segoe UI Variable Display" : textFace);
-        title = createFont(displayFace, 170, FW_SEMIBOLD, dpi);
-        subtitle = createFont(textFace, 92, FW_NORMAL, dpi);
         cardTitle = createFont(displayFace, 116, FW_SEMIBOLD, dpi);
         body = createFont(textFace, 94, FW_NORMAL, dpi);
         bodyStrong = createFont(textFace, 94, FW_SEMIBOLD, dpi);
@@ -344,7 +303,7 @@ inline void clearWindowTheme(HWND hwnd) {
 }
 
 inline void applyWindowFrame(HWND hwnd) {
-    const int corner = 2; // DWMWCP_ROUND
+    const int corner = 0; // DWMWCP_DEFAULT
     dwmSet(hwnd, 33, &corner, sizeof(corner));
     SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);

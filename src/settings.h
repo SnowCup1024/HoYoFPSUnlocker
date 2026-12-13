@@ -16,9 +16,6 @@
 
 inline constexpr wchar_t unlockerAppId[]=L"SnowCup1024.HoYoFPSUnlocker";
 
-// The settings page is intentionally still a classic Win32 dialog with real
-// child controls.  The modern look comes from owner-draw buttons, a painted
-// card background and DirectWrite-quality typography supplied by GDI/GDI+.
 class SettingsWindow {
     struct GameSettings {
         std::wstring path;
@@ -28,12 +25,8 @@ class SettingsWindow {
     };
     enum class FeedbackKind { Hint, Info, Success, Warning, Error };
     static constexpr std::array rows{IDC_ROW_1, IDC_ROW_2, IDC_ROW_3, IDC_ROW_4};
-    static constexpr wchar_t kVersion[] = L"1.3.0";
-    static constexpr int widthDip = 680;
-    static constexpr int cardHeightDip = 104;
-    static constexpr int cardGapDip = 8;
-    static constexpr int cardPaddingDip = 16;
-    static constexpr int gameIconDip = 44;
+    static constexpr int widthDip = 640;
+    static constexpr int gameIconDip = 40;
     static constexpr int gameIconGapDip = 12;
     static constexpr int launchWidthDip = 96;
     static constexpr int titleGapDip = 10;
@@ -67,9 +60,7 @@ class SettingsWindow {
     bool centered = false;
     int currentWidth = 0;
     int currentHeight = 0;
-    RECT versionPill{};
-    RECT langBox{};
-    RECT regionBox{};
+    int headerBottom = 0;
     RECT emptyArt{};
     std::array<RECT, rows.size()> cardRects{};
     std::array<RECT, rows.size()> iconRects{};
@@ -107,17 +98,6 @@ class SettingsWindow {
     void show(int id, bool shown) const {
         ShowWindow(GetDlgItem(dialog, id), shown ? SW_SHOW : SW_HIDE);
     }
-    int measure(const std::wstring& value, HFONT font) const {
-        if (!dialog) return 0;
-        HDC dc = GetDC(dialog);
-        if (!dc) return 0;
-        auto old = SelectObject(dc, font ? font : GetStockObject(DEFAULT_GUI_FONT));
-        SIZE size{};
-        GetTextExtentPoint32W(dc, value.c_str(), static_cast<int>(value.size()), &size);
-        SelectObject(dc, old);
-        ReleaseDC(dialog, dc);
-        return size.cx;
-    }
     int countFor(bool global) const {
         return int(std::ranges::count_if(games, [&](Game game) {
             return info(game).global == global && profiles[size_t(game)].installed;
@@ -137,7 +117,7 @@ class SettingsWindow {
     static bool isLinkStyle(int id) {
         size_t row{};
         int field{};
-        return isRowId(id, row, field) && (field == IDC_GAME_BROWSE || field == IDC_GAME_LINK);
+        return isRowId(id, row, field) && field == IDC_GAME_MORE;
     }
 
     // ---------------------------------------------------------------- theme
@@ -159,7 +139,6 @@ class SettingsWindow {
             if (auto field = GetDlgItem(dialog, id)) SendMessageW(field, WM_SETFONT,
                 reinterpret_cast<WPARAM>(font), TRUE);
         };
-        setFont(IDC_TITLE, fonts.title);
         setFont(IDC_LANGUAGE_ZH, fonts.buttonSmall);
         setFont(IDC_LANGUAGE_EN, fonts.buttonSmall);
         setFont(IDC_REGION_CN, fonts.buttonSmall);
@@ -173,13 +152,12 @@ class SettingsWindow {
         for (size_t r = 0; r < rows.size(); ++r) {
             setFont(rows[r] + IDC_GAME_NAME, fonts.cardTitle);
             setFont(rows[r] + IDC_GAME_PATH, fonts.smallFont);
-            setFont(rows[r] + IDC_GAME_BROWSE, fonts.buttonSmall);
             setFont(rows[r] + IDC_GAME_AUTO, fonts.body);
             setFont(rows[r] + IDC_GAME_FPS, fonts.fps);
             setFont(rows[r] + IDC_GAME_FPS_VALUE, fonts.fps);
             setFont(rows[r] + IDC_GAME_FPS_LABEL, fonts.smallStrongFont);
             setFont(rows[r] + IDC_GAME_LAUNCH, fonts.button);
-            setFont(rows[r] + IDC_GAME_LINK, fonts.buttonSmall);
+            setFont(rows[r] + IDC_GAME_MORE, fonts.buttonSmall);
             setFont(rows[r] + IDC_GAME_FPS_MINUS, fonts.bodyStrong);
             setFont(rows[r] + IDC_GAME_FPS_PLUS, fonts.bodyStrong);
             setFont(rows[r] + IDC_GAME_HINT, fonts.smallFont);
@@ -360,7 +338,6 @@ class SettingsWindow {
 
     // ---------------------------------------------------------------- text
     void localize() {
-        set(IDC_TITLE, label(L"游戏设置", L"Game settings"));
         set(IDC_LANGUAGE_ZH, L"简体中文");
         set(IDC_LANGUAGE_EN, L"English");
         set(IDC_REGION_CN, label(L"国服", L"CN"));
@@ -373,12 +350,10 @@ class SettingsWindow {
         set(IDC_RESCAN, label(L"重新检测", L"Rescan"));
         set(IDC_LOCATE, label(L"选择游戏…", L"Locate…"));
         for (size_t row = 0; row < rows.size(); ++row) {
-            SendMessageW(control(row, IDC_GAME_BROWSE), WM_SETTEXT, 0,
-                reinterpret_cast<LPARAM>(label(L"更换路径", L"Change")));
             SendMessageW(control(row, IDC_GAME_LAUNCH), WM_SETTEXT, 0,
                 reinterpret_cast<LPARAM>(label(L"启动游戏", L"Launch")));
-            SendMessageW(control(row, IDC_GAME_LINK), WM_SETTEXT, 0,
-                reinterpret_cast<LPARAM>(label(L"创建桌面快捷方式", L"Desktop shortcut")));
+            SendMessageW(control(row, IDC_GAME_MORE), WM_SETTEXT, 0,
+                reinterpret_cast<LPARAM>(label(L"更多", L"More")));
             SendMessageW(control(row, IDC_GAME_TOGGLE_LABEL), WM_SETTEXT, 0,
                 reinterpret_cast<LPARAM>(label(L"跟随刷新率", L"Follow refresh rate")));
         }
@@ -483,56 +458,42 @@ class SettingsWindow {
         place(control(row, IDC_GAME_FPS_VALUE),x+S(56),y+S(3),valueWidth,S(24),!editable);
         place(control(row, IDC_GAME_FPS_PLUS),plusX,y+S(1),S(22),S(28));
     }
-    int cardWidthForTitle(Game game) const {
-        return 2*S(cardPaddingDip)+S(gameIconDip)+S(gameIconGapDip)+S(launchWidthDip)+S(titleGapDip)
-            +measure(title(game,lang),fonts.cardTitle)+S(2);
-    }
-    void layoutRow(size_t row, const RECT& card, bool compact) {
+    void layoutRow(size_t row, const RECT& card, bool narrow) {
         const auto game=gameAt(row);
         const auto& profile=profiles[size_t(game)];
         const bool registry=isRegistryGame(game);
         const bool follow=!registry && profile.follow;
-        const int pad = S(cardPaddingDip);
         const int iconSize = S(gameIconDip);
-        iconRects[row] = {card.left + pad, card.top + pad, card.left + pad + iconSize,
-            card.top + pad + iconSize};
-        const int contentX = card.left + pad + iconSize + S(gameIconGapDip);
-        const int right = card.right - pad;
-        const int launchWidth = S(launchWidthDip);
-        const int launchHeight = S(30);
-        const int launchX = right - launchWidth;
-        const int launchY = card.top + S(11);
-        place(control(row, IDC_GAME_NAME), contentX, card.top + S(12),
-            std::max(1,launchX-contentX-S(titleGapDip)), S(20));
-        place(control(row, IDC_GAME_LAUNCH), launchX, launchY, launchWidth, launchHeight);
+        const int left = card.left, right = card.right, top = card.top;
+        iconRects[row] = {left, top+S(16), left+iconSize, top+S(16)+iconSize};
+        const int contentX = left + iconSize + S(gameIconGapDip);
+        const int launchX = right - S(launchWidthDip);
+        const int actionsX = launchX - (registry ? 0 : S(60));
+        place(control(row, IDC_GAME_NAME), contentX, top+S(13),
+            std::max(1,actionsX-contentX-S(titleGapDip)), S(21));
+        place(control(row, IDC_GAME_PATH), contentX, top+S(39),
+            std::max(1,(narrow ? right : actionsX-S(10))-contentX), S(18));
+        const int actionY = top+S(narrow ? 6 : 20);
+        place(control(row, IDC_GAME_MORE), actionsX, actionY, S(54), S(30), !registry);
+        place(control(row, IDC_GAME_LAUNCH), launchX, actionY, S(launchWidthDip), S(30));
 
-        const int pathY = card.top + S(45);
-        const int browseWidth = registry ? 0 : S(64);
-        place(control(row, IDC_GAME_PATH), contentX, pathY,
-            std::max(S(80), right - contentX - browseWidth - S(6)), S(18));
-        place(control(row, IDC_GAME_BROWSE), right - browseWidth, card.top + S(42), browseWidth, S(24), !registry);
-
-        const int controlsX=card.left+pad;
-        const int bottomY=card.top+S(71);
-        const int linkWidth=S(136);
-        const int linkColumn=linkWidth+S(10);
-        const bool fitLinkColumn=!compact && card.right-card.left>=2*pad+linkColumn+fpsFieldWidth();
-        const int fieldX=right-fpsFieldWidth()-(fitLinkColumn ? linkColumn : 0);
-        const int labelX=controlsX+S(43);
-        place(control(row, IDC_GAME_AUTO),controlsX,bottomY+S(2),S(36),S(20),!registry);
-        place(control(row, IDC_GAME_TOGGLE_LABEL),labelX,bottomY,
-            std::max(1,fieldX-labelX-S(6)),S(23),!registry);
-        place(control(row, IDC_GAME_HINT),fieldX,bottomY,S(98),S(22),follow);
+        const int bottomY = top + S(68);
+        const int fieldX = right - fpsFieldWidth();
+        const int controlsX = narrow ? left : contentX;
+        const int labelX = controlsX + S(43);
+        place(control(row, IDC_GAME_AUTO), controlsX, bottomY, S(36), S(20), !registry);
+        place(control(row, IDC_GAME_TOGGLE_LABEL), labelX, bottomY,
+            std::max(1,fieldX-labelX-S(6)), S(23), !registry);
+        place(control(row, IDC_GAME_HINT), right-S(98), bottomY, S(98), S(22), follow);
 
         if (!follow) {
-            layoutFpsField(row,fieldX,card.top+S(69),!registry);
+            layoutFpsField(row,fieldX,bottomY-S(5),!registry);
         } else {
             fpsFieldVisible[row]=false;
             fpsFieldRects[row]={};
             for (int field : {IDC_GAME_FPS_LABEL,IDC_GAME_FPS_MINUS,IDC_GAME_FPS,IDC_GAME_FPS_VALUE,IDC_GAME_FPS_PLUS})
                 place(control(row,field),0,0,0,0,false);
         }
-        place(control(row, IDC_GAME_LINK),right-linkWidth,card.top+S(compact ? 101 : 70),linkWidth,S(26),!registry);
     }
     void scrollTo(int offset) {
         const int next=std::clamp(offset,0,scrollLimit);
@@ -563,32 +524,17 @@ class SettingsWindow {
         }
         const int width=std::min(S(widthDip),maxWidth);
         const bool compact=width<S(580);
-        const int height=compact ? S(135) : S(cardHeightDip);
-        const int top=S(16);
-        const int regionY=top+S(44);
-        const int cardTop=regionY+S(50);
-        const int left=S(marginDip),right=width-left,gap=S(cardGapDip);
+        const bool narrow=width<S(440);
+        const int left=S(marginDip), right=width-left;
+        headerBottom=S(narrow ? 88 : 54);
+        const int cardTop=headerBottom;
         int contentBottom=cardTop;
         for (size_t row=0; row<visible.size(); ++row) {
-            const bool registry=isRegistryGame(gameAt(row));
-            const int rowHeight=registry ? S(cardHeightDip) : height;
-            if (registry && row+1<visible.size() && isRegistryGame(gameAt(row+1))) {
-                const int available=right-left-gap;
-                const int leftWidth=cardWidthForTitle(gameAt(row));
-                const int rightWidth=cardWidthForTitle(gameAt(row+1));
-                if (leftWidth+rightWidth<=available) {
-                    const int middle=left+std::clamp(available/2,leftWidth,available-rightWidth);
-                    cardRects[row]={left,contentBottom,middle,contentBottom+rowHeight};
-                    cardRects[++row]={middle+gap,contentBottom,right,contentBottom+rowHeight};
-                    contentBottom+=rowHeight+gap;
-                    continue;
-                }
-            }
-            cardRects[row]={left,contentBottom,right,contentBottom+rowHeight};
-            contentBottom+=rowHeight+gap;
+            cardRects[row]={left,contentBottom,right,contentBottom+S(108)};
+            contentBottom=cardRects[row].bottom;
         }
-        contentBottom+=visible.empty() ? S(156) : -gap;
-        footerTop=contentBottom+S(12);
+        if (visible.empty()) contentBottom+=S(172);
+        footerTop=contentBottom;
         const int contentHeight=footerTop+S(compact ? 83 : 62);
         const int viewportHeight=std::min(contentHeight,maxHeight);
         scrollLimit=contentHeight-viewportHeight;
@@ -599,25 +545,11 @@ class SettingsWindow {
         scrolling.nPage=static_cast<UINT>(viewportHeight);
         scrolling.nPos=scrollOffset;
         SetScrollInfo(dialog,SB_VERT,&scrolling,TRUE);
-        const int mark = S(32);
-        const int titleX = S(marginDip) + mark + S(10);
-        const int titleY = top - S(2);
-        const int titleWidth = measure(text(GetDlgItem(dialog, IDC_TITLE)), fonts.title) + S(4);
-        place(IDC_TITLE, titleX, titleY, std::min(titleWidth,width-titleX-S(compact ? 35 : 180)), S(32));
-        const int pillWidth = measure(kVersion, fonts.smallStrongFont) + S(14);
-        versionPill = {titleX + titleWidth + S(8), top + S(5),
-            titleX + titleWidth + S(8) + pillWidth, top + S(25)};
-
-        const int langWidth = S(148);
-        const int langX = width - S(marginDip) - langWidth;
-        const int langY=compact ? regionY : top;
-        if (!compact && versionPill.right>langX-S(8)) versionPill={};
-        langBox={langX,langY+S(2),langX+langWidth,langY+S(32)};
-        place(IDC_LANGUAGE_ZH,langX+S(2),langY+S(4),S(70),S(26));
-        place(IDC_LANGUAGE_EN,langX+S(76),langY+S(4),S(70),S(26));
-        regionBox = {S(marginDip), regionY, S(marginDip) + S(160), regionY + S(36)};
-        place(IDC_REGION_CN, S(marginDip) + S(2), regionY + S(2), S(76), S(32));
-        place(IDC_REGION_GLOBAL, S(marginDip) + S(80), regionY + S(2), S(76), S(32));
+        const int langY=S(narrow ? 5 : 10);
+        place(IDC_LANGUAGE_ZH,right-S(144),langY,S(72),S(34));
+        place(IDC_LANGUAGE_EN,right-S(72),langY,S(72),S(34));
+        place(IDC_REGION_CN,left,headerBottom-S(42),S(64),S(42));
+        place(IDC_REGION_GLOBAL,left+S(68),headerBottom-S(42),S(76),S(42));
 
         if (visible.empty()) {
             for (size_t row = 0; row < rows.size(); ++row) {
@@ -625,8 +557,8 @@ class SettingsWindow {
                 iconRects[row] = {};
                 fpsFieldRects[row] = {};
                 fpsFieldVisible[row] = false;
-                for (int field : {IDC_GAME_NAME, IDC_GAME_PATH, IDC_GAME_BROWSE, IDC_GAME_AUTO,
-                         IDC_GAME_FPS, IDC_GAME_FPS_LABEL, IDC_GAME_LAUNCH, IDC_GAME_LINK,
+                for (int field : {IDC_GAME_NAME, IDC_GAME_PATH, IDC_GAME_AUTO,
+                         IDC_GAME_FPS, IDC_GAME_FPS_LABEL, IDC_GAME_LAUNCH, IDC_GAME_MORE,
                          IDC_GAME_FPS_VALUE, IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS,
                          IDC_GAME_HINT, IDC_GAME_TOGGLE_LABEL})
                     place(control(row, field), 0, 0, 0, 0, false);
@@ -642,14 +574,14 @@ class SettingsWindow {
             place(IDC_EMPTY_LOCATE, 0, 0, 0, 0, false);
             for (size_t row = 0; row < rows.size(); ++row) {
                 if (row < visible.size()) {
-                    layoutRow(row,cardRects[row],compact);
+                    layoutRow(row,cardRects[row],narrow);
                 } else {
                     cardRects[row] = {};
                     iconRects[row] = {};
                     fpsFieldRects[row] = {};
                     fpsFieldVisible[row] = false;
-                    for (int field : {IDC_GAME_NAME, IDC_GAME_PATH, IDC_GAME_BROWSE, IDC_GAME_AUTO,
-                             IDC_GAME_FPS, IDC_GAME_FPS_LABEL, IDC_GAME_LAUNCH, IDC_GAME_LINK,
+                    for (int field : {IDC_GAME_NAME, IDC_GAME_PATH, IDC_GAME_AUTO,
+                             IDC_GAME_FPS, IDC_GAME_FPS_LABEL, IDC_GAME_LAUNCH, IDC_GAME_MORE,
                              IDC_GAME_FPS_VALUE, IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS,
                              IDC_GAME_HINT, IDC_GAME_TOGGLE_LABEL})
                         place(control(row, field), 0, 0, 0, 0, false);
@@ -686,7 +618,6 @@ class SettingsWindow {
         return palette.page;
     }
     COLORREF textColor(int id) const {
-        if (id == IDC_TITLE || id == IDC_EMPTY_TITLE) return palette.text;
         if (id == IDC_FEEDBACK) return feedbackColor();
         size_t row{};
         int field{};
@@ -726,39 +657,23 @@ class SettingsWindow {
             graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
             graphics.SetCompositingMode(Gdiplus::CompositingModeSourceOver);
             graphics.TranslateTransform(0.0f,-float(scrollOffset));
-            // Header mark.
-            RECT markRect{S(marginDip), S(16), S(marginDip) + S(32), S(48)};
-            ui::drawAppMark(graphics, markRect);
-            // Version pill.
-            if (versionPill.right > versionPill.left) {
-                ui::fillRound(graphics, versionPill, S(10), palette.surface2);
-                ui::strokeRound(graphics, versionPill, S(10), palette.cardBorder, 1.0f);
-            }
-            // Language and region container backgrounds.
-            ui::fillRound(graphics, langBox, S(10), palette.surface2);
-            ui::strokeRound(graphics, langBox, S(10), palette.cardBorder, 1.0f);
-            ui::fillRound(graphics, regionBox, S(11), palette.surface2);
-            ui::strokeRound(graphics, regionBox, S(11), palette.cardBorder, 1.0f);
-            // Cards.
+            Gdiplus::SolidBrush rule(ui::gp(palette.footerLine));
+            const auto divider = [&](int y) {
+                graphics.FillRectangle(&rule,S(marginDip),y,int(client.right)-2*S(marginDip),S(1));
+            };
+            divider(headerBottom);
             for (size_t row = 0; row < visible.size(); ++row) {
-                const RECT& card = cardRects[row];
-                RECT shadow{card.left + S(1), card.top + S(2), card.right + S(1), card.bottom + S(3)};
-                ui::fillRound(graphics, shadow, S(14), palette.shadow, 20);
-                ui::fillRound(graphics, card, S(14), palette.card);
-                ui::strokeRound(graphics, card, S(14), palette.cardBorder, 1.0f);
-                RECT tile = iconRects[row];
-                ui::fillRound(graphics, tile, S(12), palette.accentWeak);
+                if (row) divider(cardRects[row].top);
                 if (fpsFieldVisible[row]) {
                     const RECT& field = fpsFieldRects[row];
                     const bool focused = GetFocus() == control(row, IDC_GAME_FPS);
-                    ui::fillRound(graphics, field, S(8), palette.field);
-                    ui::strokeRound(graphics, field, S(8),
+                    ui::fillRound(graphics, field, S(2), palette.field);
+                    ui::strokeRound(graphics, field, S(2),
                         focused ? palette.accent : palette.fieldBorder, focused ? 1.8f : 1.0f);
                 }
             }
             // Empty state illustration.
             if (visible.empty() && emptyArt.right > emptyArt.left) {
-                ui::fillRound(graphics, emptyArt, S(18), palette.accentWeak);
                 RECT monitor{emptyArt.left + S(11), emptyArt.top + S(10),
                     emptyArt.right - S(11), emptyArt.bottom - S(10)};
                 ui::drawMonitor(graphics, monitor, palette.accentStrong, 2.0f);
@@ -770,14 +685,6 @@ class SettingsWindow {
         }
         SetViewportOrgEx(memory,0,-scrollOffset,nullptr);
         SetBkMode(memory, TRANSPARENT);
-        // Version text.
-        if (versionPill.right > versionPill.left) {
-            auto old = SelectObject(memory, fonts.smallStrongFont ? fonts.smallStrongFont : GetStockObject(DEFAULT_GUI_FONT));
-            SetTextColor(memory, palette.textSecondary);
-            RECT pill = versionPill;
-            DrawTextW(memory, kVersion, -1, &pill, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(memory, old);
-        }
         // Game icons or letter fallbacks.
         for (size_t row = 0; row < visible.size(); ++row) {
             const auto game = gameAt(row);
@@ -808,7 +715,7 @@ class SettingsWindow {
         RECT r = item.rcItem;
         const bool disabled = (item.itemState & ODS_DISABLED) != 0;
         const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-        const bool focused = (item.itemState & ODS_FOCUS) != 0;
+        const bool focused = (item.itemState & (ODS_FOCUS | ODS_NOFOCUSRECT)) == ODS_FOCUS;
         const bool hot = GetPropW(item.hwndItem, hotProp) != nullptr;
         size_t row{};
         int field{};
@@ -818,12 +725,12 @@ class SettingsWindow {
         const bool primary = id == IDC_EMPTY_RESCAN ||
             (isRow && field == IDC_GAME_LAUNCH);
         const bool secondary = id == IDC_EMPTY_LOCATE;
-        const bool link = isRow && (field == IDC_GAME_BROWSE || field == IDC_GAME_LINK);
-        const bool ghost = id == IDC_RESCAN || id == IDC_LOCATE || (isRow && field == IDC_GAME_LINK);
+        const bool link = isRow && field == IDC_GAME_MORE;
+        const bool ghost = id == IDC_RESCAN || id == IDC_LOCATE;
         const bool stepper = isRow && (field == IDC_GAME_FPS_MINUS || field == IDC_GAME_FPS_PLUS);
         const bool toggle = isRow && field == IDC_GAME_AUTO;
         const COLORREF surface = surfaceColor(id);
-        const int radius = S(8);
+        const int radius = S(3);
         int textWidth = 0;
         std::wstring caption = text(item.hwndItem);
         HFONT textFont = primary || secondary ? fonts.button : fonts.buttonSmall;
@@ -844,7 +751,7 @@ class SettingsWindow {
             (id == IDC_REGION_CN && region == 0) || (id == IDC_REGION_GLOBAL && region == 1);
         const int iconSize = S(14);
         const int iconGap = S(6);
-        const bool hasIcon = primary || hasGlyph(id);
+        const bool hasIcon = primary || secondary || ghost;
         const int contentWidth = textWidth + (hasIcon ? iconSize + iconGap : 0);
         const int startX = r.left + (r.right - r.left - contentWidth) / 2;
         {
@@ -874,15 +781,7 @@ class SettingsWindow {
                 fill = disabled ? surface : (hot ? palette.ghostHover : surface);
                 textColorValue = disabled ? palette.textTertiary : palette.textSecondary;
             } else if (segment) {
-                if (selected) {
-                    fill = palette.card;
-                    border = palette.cardBorder;
-                    useBorder = true;
-                    textColorValue = palette.text;
-                } else {
-                    fill = hot ? palette.ghostHover : surface;
-                    textColorValue = palette.textSecondary;
-                }
+                fill = hot ? palette.ghostHover : surface;
             } else if (stepper) {
                 fill = disabled ? surface : (hot ? palette.ghostHover : surface);
                 textColorValue = disabled ? palette.textTertiary : palette.textSecondary;
@@ -933,15 +832,10 @@ class SettingsWindow {
                     ui::drawRefresh(graphics, icon, textColorValue);
                 else if (id == IDC_LOCATE || id == IDC_EMPTY_LOCATE)
                     ui::drawFolder(graphics, icon, textColorValue);
-                else if (isRow && field == IDC_GAME_LINK)
-                    ui::drawLink(graphics, icon, textColorValue);
             }
-            if (segment && !toggle && id != IDC_LANGUAGE_ZH && id != IDC_LANGUAGE_EN) {
-                const int badge = S(16);
-                RECT badgeRect{r.right - badge - S(12), r.top + (r.bottom - r.top - badge) / 2,
-                    r.right - S(12), r.top + (r.bottom - r.top - badge) / 2 + badge};
-                ui::fillRound(graphics, badgeRect, badge / 2,
-                    selected ? palette.accentWeak : palette.surface2);
+            if (selected && (id == IDC_REGION_CN || id == IDC_REGION_GLOBAL)) {
+                Gdiplus::SolidBrush underline(ui::gp(palette.accentStrong));
+                graphics.FillRectangle(&underline, S(6), int(r.bottom)-S(3), int(r.right)-S(12), S(3));
             }
         }
         // Text is drawn with GDI so ClearType stays crisp on the themed surface.
@@ -951,33 +845,15 @@ class SettingsWindow {
         SetTextColor(dc, disabled ? palette.textTertiary : textColorForButton(id, primary, selected));
         if (!caption.empty()) {
             RECT textRect = r;
-            if (segment && id != IDC_LANGUAGE_ZH && id != IDC_LANGUAGE_EN)
-                textRect.right -= S(28);
             if (hasIcon) {
                 textRect.left = startX + iconSize + iconGap;
                 textRect.right = textRect.left + textWidth + S(2);
                 DrawTextW(dc, caption.c_str(), -1, &textRect,
                     DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            } else if (segment && id != IDC_LANGUAGE_ZH && id != IDC_LANGUAGE_EN) {
-                DrawTextW(dc, caption.c_str(), -1, &textRect,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             } else {
                 DrawTextW(dc, caption.c_str(), -1, &textRect,
                     DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
-        }
-        if (segment && id != IDC_LANGUAGE_ZH && id != IDC_LANGUAGE_EN) {
-            const int count = countFor(id == IDC_REGION_GLOBAL);
-            const int badge = S(16);
-            RECT badgeRect{r.right - badge - S(12), r.top + (r.bottom - r.top - badge) / 2,
-                r.right - S(12), r.top + (r.bottom - r.top - badge) / 2 + badge};
-            wchar_t number[8]{};
-            swprintf_s(number, L"%d", count);
-            auto oldBadge = SelectObject(dc, fonts.smallStrongFont ? fonts.smallStrongFont : GetStockObject(DEFAULT_GUI_FONT));
-            SetTextColor(dc, selected ? palette.accentStrong : palette.textSecondary);
-            DrawTextW(dc, number, -1, &badgeRect,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-            SelectObject(dc, oldBadge);
         }
         SelectObject(dc, oldFont);
     }
@@ -985,20 +861,28 @@ class SettingsWindow {
         if (primary) return palette.onAccent;
         if (id == IDC_LANGUAGE_ZH || id == IDC_LANGUAGE_EN || id == IDC_REGION_CN ||
             id == IDC_REGION_GLOBAL)
-            return selected ? palette.text : palette.textSecondary;
+            return selected ? palette.accentStrong : palette.textSecondary;
         if (isLinkStyle(id)) return palette.accentStrong;
         if (id == IDC_EMPTY_LOCATE) return palette.text;
         return palette.textSecondary;
     }
-    bool hasGlyph(int id) const {
-        size_t row{};
-        int field{};
-        if (id == IDC_RESCAN || id == IDC_LOCATE || id == IDC_EMPTY_RESCAN || id == IDC_EMPTY_LOCATE)
-            return true;
-        return isRowId(id, row, field) && (field == IDC_GAME_LAUNCH || field == IDC_GAME_LINK);
-    }
-
     // ---------------------------------------------------------------- actions
+    void showMore(size_t row) {
+        const auto game = gameAt(row);
+        if (isRegistryGame(game)) return;
+        HMENU menu = CreatePopupMenu();
+        if (!menu) return;
+        AppendMenuW(menu, MF_STRING, 1, label(L"更换路径…", L"Change path…"));
+        AppendMenuW(menu, MF_STRING, 2, label(L"创建桌面快捷方式", L"Create desktop shortcut"));
+        RECT anchor{};
+        GetWindowRect(control(row, IDC_GAME_MORE), &anchor);
+        const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_RIGHTBUTTON,
+            anchor.right, anchor.bottom, 0, dialog, nullptr);
+        DestroyMenu(menu);
+        if (row >= visible.size() || gameAt(row) != game) return;
+        if (command == 1) browse(game);
+        if (command == 2) apply(row, true);
+    }
     void apply(size_t row, bool createLink) {
         const auto game = gameAt(row);
         const bool registry=isRegistryGame(game);
@@ -1245,7 +1129,7 @@ class SettingsWindow {
                 reinterpret_cast<DWORD_PTR>(this));
         }
         for (size_t row = 0; row < rows.size(); ++row) {
-            for (int field : {IDC_GAME_BROWSE, IDC_GAME_AUTO, IDC_GAME_LAUNCH, IDC_GAME_LINK,
+            for (int field : {IDC_GAME_AUTO, IDC_GAME_LAUNCH, IDC_GAME_MORE,
                      IDC_GAME_FPS_MINUS, IDC_GAME_FPS_PLUS}) {
                 const int id = rows[row] + field;
                 SetWindowSubclass(GetDlgItem(dialog, id), buttonProc, UINT_PTR(id),
@@ -1369,10 +1253,9 @@ class SettingsWindow {
             }
             if (code != BN_CLICKED) return FALSE;
             switch (field) {
-            case IDC_GAME_BROWSE: browse(gameAt(row)); return TRUE;
             case IDC_GAME_AUTO: toggleFollow(row); return TRUE;
             case IDC_GAME_LAUNCH: apply(row, false); return TRUE;
-            case IDC_GAME_LINK: apply(row, true); return TRUE;
+            case IDC_GAME_MORE: showMore(row); return TRUE;
             case IDC_GAME_FPS_MINUS: stepFps(row, -1); return TRUE;
             case IDC_GAME_FPS_PLUS: stepFps(row, 1); return TRUE;
             default: return FALSE;

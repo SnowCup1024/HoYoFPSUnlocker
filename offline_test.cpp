@@ -234,7 +234,7 @@ int wmain(int argc,wchar_t** argv) {
             GetWindowRect(GetDlgItem(dialog,IDC_REGION_CN),&regionBounds);
             auto launch=GetDlgItem(dialog,IDC_ROW_1+IDC_GAME_LAUNCH);
             GetWindowRect(launch,&launchBounds);
-            check(IsWindowVisible(launch) && regionBounds.bottom<=launchBounds.top &&
+            check(IsWindowVisible(GetDlgItem(dialog,IDC_ROW_1+IDC_GAME_MORE)) && IsWindowVisible(launch) && regionBounds.bottom<=launchBounds.top &&
                   !IntersectRect(&intersection,&regionBounds,&launchBounds),
                   "paint the region strip outside the game controls and show launch immediately");
             check(!IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_NAME)) &&
@@ -261,7 +261,7 @@ int wmain(int argc,wchar_t** argv) {
                   label(IDC_ROW_2+IDC_GAME_NAME)==L"Honkai Impact 3rd" &&
                   label(IDC_ROW_2+IDC_GAME_PATH)==L"HKCU\\"+graphicsRegistryPaths(Game::HonkaiGlobal).primary &&
                   label(IDC_ROW_2+IDC_GAME_FPS_VALUE)==L"240" &&
-                  !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_2+IDC_GAME_LINK)) &&
+                  !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_2+IDC_GAME_MORE)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_NAME)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_EMPTY_TITLE)), "new installations fill consecutive visible rows after rescanning");
             click(IDC_REGION_CN);

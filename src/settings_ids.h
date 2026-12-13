@@ -1,7 +1,6 @@
 #pragma once
 #define IDS_APP_NAME 105
 #define IDD_SETTINGS 200
-#define IDC_TITLE 201
 #define IDC_LANGUAGE_ZH 204
 #define IDC_LANGUAGE_EN 205
 #define IDC_REGION_CN 206
@@ -18,12 +17,11 @@
 #define IDC_ROW_4 300
 #define IDC_GAME_NAME 0
 #define IDC_GAME_PATH 1
-#define IDC_GAME_BROWSE 2
 #define IDC_GAME_AUTO 3
 #define IDC_GAME_FPS 4
 #define IDC_GAME_FPS_LABEL 5
 #define IDC_GAME_LAUNCH 6
-#define IDC_GAME_LINK 7
+#define IDC_GAME_MORE 7
 #define IDC_GAME_FPS_MINUS 9
 #define IDC_GAME_FPS_PLUS 10
 #define IDC_GAME_HINT 11
