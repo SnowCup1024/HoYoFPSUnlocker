@@ -1402,9 +1402,17 @@ class SettingsWindow {
                 return TRUE;
             }
             if (id==IDC_CONFIGURE && code==BN_CLICKED) {
-                beginReview(label(L"自动配置",L"Auto setup"),
-                    label(L"检测两个区服的原神和星布谷地，更新安装路径并创建桌面快捷方式。\n已有同名快捷方式时会追加序号。",
-                          L"Detect Genshin Impact and Petit Planet in both regions, update paths and create desktop shortcuts.\nDuplicate names will be numbered."));
+                std::wstring setupDetails=label(
+                    L"检测两个区服的原神和星布谷地，更新安装路径并创建桌面快捷方式。\n已有同名快捷方式时会追加序号。\n\n默认配置（保留已有帧率设置）",
+                    L"Detect Genshin Impact and Petit Planet in both regions, update paths and create desktop shortcuts.\nDuplicate names will be numbered.\n\nDefaults (existing FPS settings are kept)");
+                for (auto game : {Game::Genshin,Game::Petit}) {
+                    const auto& spec=info(game);
+                    const int fps=defaultFps(game);
+                    setupDetails+=L"\n\n"+std::wstring(spec.chinese)+L"（"+spec.english+L"）";
+                    setupDetails+=label(L"\nFPS：",L"\nFPS: ");
+                    setupDetails+=fps ? std::to_wstring(fps) : label(L"跟随屏幕刷新率",L"Match display refresh rate");
+                }
+                beginReview(label(L"自动配置",L"Auto setup"),setupDetails);
                 return TRUE;
             }
             if (id == IDCANCEL) {
