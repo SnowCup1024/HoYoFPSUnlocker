@@ -1408,7 +1408,8 @@ class SettingsWindow {
                 for (auto game : {Game::Genshin,Game::Petit}) {
                     const auto& spec=info(game);
                     const int fps=defaultFps(game);
-                    setupDetails+=L"\n\n"+std::wstring(spec.chinese)+L"（"+spec.english+L"）";
+                    setupDetails+=L"\n\n"+std::wstring(label(spec.chinese,spec.english))
+                        +label(L"（",L" (")+label(spec.english,spec.chinese)+label(L"）",L")");
                     setupDetails+=label(L"\nFPS：",L"\nFPS: ");
                     setupDetails+=fps ? std::to_wstring(fps) : label(L"跟随屏幕刷新率",L"Match display refresh rate");
                 }
