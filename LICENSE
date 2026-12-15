@@ -1,8 +1,8 @@
 MIT License
 
 Copyright (c) 2026 HoYoFPSUnlocker contributors
-Copyright (c) 2021-Present 34736384 (genshin-fps-unlock, https://github.com/34736384/genshin-fps-unlock)
-Copyright (c) 2026 Nexus Anima FPS Unlocker contributors (PetitPlanet_fps_unlock, https://github.com/AizawaHikaru233/PetitPlanet_fps_unlock)
+Copyright (c) 2021-Present 34736384
+Copyright (c) 2026 Nexus Anima FPS Unlocker contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -21,3 +21,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Upstream projects
+
+Genshin Impact — https://github.com/34736384/genshin-fps-unlock
+Petit Planet — https://github.com/AizawaHikaru233/PetitPlanet_fps_unlock
+
+The name "Nexus Anima FPS Unlocker contributors" appears in the
+PetitPlanet_fps_unlock license and is preserved here as written.
