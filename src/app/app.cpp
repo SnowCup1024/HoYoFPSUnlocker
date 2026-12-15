@@ -1,20 +1,16 @@
-#include "config.h"
+#include "tray.h"
 #include "session.h"
-#include "display.h"
-#include "log.h"
-#include "settings.h"
+#include "../core/shortcuts.h"
+#include "../fps/display.h"
+#include "../ui/settings.h"
 #include <atomic>
 #include <thread>
 #include <vector>
 #include <optional>
 #include <cwchar>
 
-#pragma comment(linker,"/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
-
 namespace {
 constexpr wchar_t windowClass[]=L"HoYoFPSUnlocker.8cebf48d.Tray.v1";
-constexpr UINT trayMessage=WM_APP+1, requestMessage=WM_APP+2, configChanged=WM_APP+3;
-constexpr UINT editConfig=103,exitTool=104,openGame=110;
 const fs::path configPath=baseDir()/L"Config.json";
 RunLog runLog;
 
@@ -110,11 +106,10 @@ struct App {
     UINT taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     std::array<std::unique_ptr<Session>,games.size()> sessions;
     std::array<bool,games.size()> starting{};
-    std::array<fs::path,games.size()> watched;
+    TrayModel model;
     fs::file_time_type configTime{};
     bool monitor=false;
-    Language lang=Language::Chinese;
-    const wchar_t* label(const wchar_t* zh,const wchar_t* en) const { return tr(lang,zh,en); }
+    const wchar_t* label(const wchar_t* zh,const wchar_t* en) const { return model.label(zh,en); }
     void addTray() {
         tray.cbSize=sizeof(tray); tray.hWnd=window; tray.uID=1;
         tray.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;
@@ -178,12 +173,12 @@ struct App {
         Entry entry;
         try { entry=Config::load(configPath).get(g); }
         catch (...) {
-            if (launch) notify(regionTitle(g,lang)+label(L"的配置无效。请打开设置检查。",L": invalid configuration. Open Settings to check."));
+            if (launch) notify(regionTitle(g,model.lang)+label(L"的配置无效。请打开设置检查。",L": invalid configuration. Open Settings to check."));
             return;
         }
         if (!supportedInstallation(g,entry.path)) {
             logGame(g,"安装路径未通过验证");
-            if (launch) notify(regionTitle(g,lang)+label(L"尚未配置。请打开设置选择游戏路径。",L": not configured. Open Settings to choose the game executable."));
+            if (launch) notify(regionTitle(g,model.lang)+label(L"尚未配置。请打开设置选择游戏路径。",L": not configured. Open Settings to choose the game executable."));
             return;
         }
         auto& session=sessions[i];
@@ -199,29 +194,19 @@ struct App {
         }
         if (!process) return;
         if (!same(processPath(process.get()).wstring(),entry.path.wstring())) {
-            notify(regionTitle(g,lang)+label(L"的进程路径无法验证，已停止调整帧率。",
+            notify(regionTitle(g,model.lang)+label(L"的进程路径无法验证，已停止调整帧率。",
                 L": process path could not be verified. Frame rate adjustment was stopped."));
             return;
         }
         begin(g,entry,std::move(process));
     }
-    bool refreshWatch(const fs::path& file=configPath,HKEY installs=HKEY_CURRENT_USER) {
-        watched={};
-        try {
-            auto cfg=Config::load(file);
-            lang=cfg.language();
-            for (auto g:games) {
-                if (isRegistryGame(g)) continue;
-                try {
-                    auto entry=cfg.get(g);
-                    if (supportedInstallation(g,entry.path,installs)) {
-                        watched[int(g)]=entry.path;
-                        if (sessions[int(g)]) sessions[int(g)]->applyTarget(g,entry.fps);
-                    }
-                } catch (...) { continue; }
-            }
-        } catch (...) { return false; }
-        return std::ranges::any_of(watched,[](const auto& path){ return !path.empty(); });
+    void refreshWatch() {
+        if (!model.load(configPath,HKEY_CURRENT_USER)) return;
+        for (auto game:games) {
+            const auto& entry=model.entries[size_t(game)];
+            auto& session=sessions[size_t(game)];
+            if (session && !entry.path.empty()) session->applyTarget(game,entry.fps);
+        }
     }
     void reload() {
         std::error_code error;
@@ -252,29 +237,16 @@ struct App {
                 if (error==5) why=label(L"等待游戏窗口超时。",L"Timed out waiting for the game window.");
                 if (error==6) why=label(L"游戏 DLL 缺失或加载失败。",L"The FPS component is missing or could not load.");
                 if (error==7) why=label(L"帧率调整的提权请求已取消。",L"The elevation request was canceled.");
-                notify(regionTitle(g,lang)+L"\n"+why);
+                notify(regionTitle(g,model.lang)+L"\n"+why);
                 session->reported=true;
             }
-            if (monitor && !session && !watched[i].empty() && findRunning(g,watched[i])) request(g,false);
+            if (monitor && !session && !model.entries[i].path.empty() && findRunning(g,model.entries[i].path)) request(g,false);
         }
         if (ended && !monitor && std::ranges::none_of(sessions,[](const auto& s){ return bool(s); }))
             DestroyWindow(window);
     }
-    HMENU makeMenu() const {
-        HMENU menu=CreatePopupMenu();
-        if (!menu) return nullptr;
-        for (auto game:games) {
-            if (watched[size_t(game)].empty()) continue;
-            std::wstring name=label(L"打开",L"Launch ");
-            name+=clientTitle(game);
-            AppendMenuW(menu,MF_STRING,openGame+static_cast<UINT>(game),name.c_str());
-        }
-        AppendMenuW(menu,MF_STRING,editConfig,label(L"设置",L"Settings"));
-        AppendMenuW(menu,MF_STRING,exitTool,label(L"退出",L"Exit"));
-        return menu;
-    }
     void menu() {
-        HMENU menu=makeMenu();
+        HMENU menu=model.makeMenu();
         if (!menu) return;
         POINT cursor{}; GetCursorPos(&cursor); SetForegroundWindow(window);
         auto cmd=TrackPopupMenuEx(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,cursor.x,cursor.y,window,nullptr);

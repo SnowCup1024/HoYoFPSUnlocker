@@ -1,4 +1,4 @@
-#include "common.h"
+#include "../core/common.h"
 #include <tlhelp32.h>
 #include <vector>
 // PetitPlanet_fps_unlock, Service/MemoryService.cs (MIT). The DLL runs in the helper.

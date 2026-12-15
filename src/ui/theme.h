@@ -1,5 +1,6 @@
 #pragma once
-#include "common.h"
+#include "../core/common.h"
+#include <objidl.h>
 #include <gdiplus.h>
 #include <optional>
 
@@ -9,14 +10,6 @@ namespace ui {
 
 inline int dip(int value, UINT dpi) {
     return MulDiv(value, int(dpi), 96);
-}
-
-inline COLORREF blend(COLORREF a, COLORREF b, int percent) {
-    const auto mix = [percent](int x, int y) {
-        return (x * (100 - percent) + y * percent) / 100;
-    };
-    return RGB(mix(GetRValue(a), GetRValue(b)), mix(GetGValue(a), GetGValue(b)),
-        mix(GetBValue(a), GetBValue(b)));
 }
 
 struct Palette {
@@ -43,7 +36,6 @@ struct Palette {
     COLORREF warning{};
     COLORREF danger{};
     COLORREF footerLine{};
-    COLORREF shadow{};
 };
 
 inline bool systemHighContrast() {
@@ -79,7 +71,6 @@ inline Palette makePalette(bool highContrast = false) {
         p.warning = p.text;
         p.danger = p.text;
         p.footerLine = p.cardBorder;
-        p.shadow = p.cardBorder;
         return p;
     }
     p.page = RGB(255, 255, 255);
@@ -104,7 +95,6 @@ inline Palette makePalette(bool highContrast = false) {
     p.warning = RGB(180, 83, 9);
     p.danger = RGB(180, 35, 24);
     p.footerLine = RGB(226, 226, 231);
-    p.shadow = RGB(16, 24, 40);
     return p;
 }
 

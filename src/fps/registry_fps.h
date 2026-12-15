@@ -1,5 +1,5 @@
 #pragma once
-#include "config.h"
+#include "../core/installations.h"
 #include <optional>
 #include <span>
 

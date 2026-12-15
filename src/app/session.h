@@ -1,5 +1,5 @@
 #pragma once
-#include "config.h"
+#include "../core/installations.h"
 #include <shellapi.h>
 #include <tlhelp32.h>
 constexpr DWORD accessToWatch=PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE;

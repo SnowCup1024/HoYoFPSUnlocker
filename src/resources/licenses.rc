@@ -1,12 +1,12 @@
 #include <windows.h>
-101 RCDATA "../licenses/Genshin.txt"
-102 RCDATA "../licenses/PetitPlanet.txt"
+101 RCDATA "../../licenses/Genshin.txt"
+102 RCDATA "../../licenses/PetitPlanet.txt"
 103 ICON "HoYoFPSUnlocker.ico"
-104 RCDATA "../LICENSE"
+104 RCDATA "../../LICENSE"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,0,1,1
- PRODUCTVERSION 2,0,1,1
+ FILEVERSION 2,0,1,2
+ PRODUCTVERSION 2,0,1,2
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS VS_FF_PRERELEASE
  FILEOS VOS_NT_WINDOWS32
@@ -16,9 +16,9 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "HoYoFPSUnlocker"
-            VALUE "FileVersion", "2.0.1 Beta 1"
+            VALUE "FileVersion", "2.0.1 Beta 2"
             VALUE "ProductName", "HoYoFPSUnlocker"
-            VALUE "ProductVersion", "2.0.1 Beta 1"
+            VALUE "ProductVersion", "2.0.1 Beta 2"
         END
     END
     BLOCK "VarFileInfo"

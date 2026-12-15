@@ -1,4 +1,7 @@
-#include "../src/app.cpp"
+#include "../src/app/tray.h"
+#include "../src/core/shortcuts.h"
+#include "../src/fps/display.h"
+#include "../src/ui/settings.h"
 #include <windowsx.h>
 #include <iostream>
 #include <iomanip>
@@ -207,6 +210,7 @@ int wmain(int argc,wchar_t** argv) {
             cfg.get(Game::HonkaiGlobal).fps==0,"read a partial configuration written by the previous version");
 
         {
+            RunLog runLog;
             SettingsWindow settings(runLog);
             settings.show(nullptr,file,openGame,configChanged,hive);
             HWND dialog=settings.window();
@@ -264,7 +268,20 @@ int wmain(int argc,wchar_t** argv) {
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_2+IDC_GAME_MORE)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_NAME)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_EMPTY_TITLE)), "new installations fill consecutive visible rows after rescanning");
+            click(IDC_ROW_2+IDC_GAME_FPS_MINUS);
+            check(IsWindowVisible(GetDlgItem(dialog,IDC_CONFIRM)) &&
+                  label(IDC_REVIEW_BODY).find(L"TargetFrameRateForInLevel")!=std::wstring::npos,
+                  "review registry changes inside the settings window");
+            click(IDC_BACK);
+            check(readRegistryFps(Game::HonkaiGlobal,hive).values[0]==240,
+                  "cancel leaves the isolated registry unchanged");
             click(IDC_REGION_CN);
+            check(label(IDC_ROW_1+IDC_GAME_NAME)==L"原神","keep mainland client names in the English UI");
+            click(IDC_CONFIGURE);
+            check(label(IDC_REVIEW_BODY).find(L"Genshin Impact (原神)")!=std::wstring::npos &&
+                  label(IDC_REVIEW_BODY).find(L"Petit Planet (星布谷地)")!=std::wstring::npos,
+                  "show localized default settings for both adapter games");
+            click(IDC_BACK);
             check(label(IDC_ROW_1+IDC_GAME_FPS)==L"180","a region switch restores the current FPS setting");
             cfg=Config::load(file);
             check(cfg.get(Game::Genshin).path==cn && cfg.get(Game::Genshin).fps==180 &&
@@ -276,9 +293,9 @@ int wmain(int argc,wchar_t** argv) {
             settings.show(nullptr,file,openGame,configChanged,hive);
             check(IsWindowVisible(dialog),"reopen the same settings window");
         }
-        App watcher;
-        check(watcher.refreshWatch(file,hive) && watcher.watched[size_t(Game::GenshinGlobal)]==global &&
-              watcher.watched[size_t(Game::HonkaiGlobal)].empty(),"watch only adapter games");
+        TrayModel watcher;
+        check(watcher.load(file,hive) && watcher.entries[size_t(Game::GenshinGlobal)].path==global &&
+              watcher.entries[size_t(Game::HonkaiGlobal)].path.empty(),"watch only adapter games");
         auto menu=watcher.makeMenu();
         wchar_t menuLabel[64]{};
         GetMenuStringW(menu,3,menuLabel,64,MF_BYPOSITION);

@@ -39,11 +39,23 @@ EXE 同目录的 `log/` 保存最近 10 次启动器运行的 UTF-8 文本日志
 
 本工具发出的 Windows 通知会按时间追加到 `log/notifications.log`，包含通知标题和完整正文。该文件不参与运行日志轮换，会持续保留。
 
+## 源码目录
+
+| 目录 | 内容 |
+| --- | --- |
+| `src/app/` | 程序入口、启动请求、游戏会话和托盘菜单 |
+| `src/core/` | 游戏信息、配置、安装识别、快捷方式和日志 |
+| `src/fps/` | 两个游戏 DLL、注册表帧率设置和显示器刷新率 |
+| `src/ui/` | 设置窗口、控件资源、布局、绘制、交互和确认页 |
+| `src/resources/` | 应用图标、版本信息及嵌入的许可证资源 |
+
 ## 构建与验证
 
-安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在仓库根目录运行 `build.cmd` 生成 `dist/HoYoFPSUnlocker-2.0.1-beta.1-win-x64.zip`，构建文件位于 `build/`。
+安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在仓库根目录运行 `build.cmd` 生成 `dist/HoYoFPSUnlocker-2.0.1-beta.2-win-x64.zip`，构建文件位于 `build/`。
 
 `packaging/package_zip.py` 将 `packaging/runtime/` 中的默认配置和自动配置脚本复制到运行包，与 EXE 放在同一目录。程序读写的是 EXE 旁的 `Config.json`。
+
+构建时使用系统 UCRT，静态链接 C++ 标准库和编译器运行库。主程序和离线测试共用构建时生成的 `settings.lib`，无需随运行包分发。
 
 离线测试源码位于 `tests/offline_test.cpp`。运行 `build.cmd test` 可验证安装识别、配置迁移、快捷方式、双语界面、注册表帧率设置和日志轮换。测试使用临时安装样本。
 

@@ -1,4 +1,4 @@
-#include "common.h"
+#include "../core/common.h"
 #include <span>
 // Adapted from 34736384/genshin-fps-unlock, UnlockerStub/dllmain.cpp (MIT).
 namespace {

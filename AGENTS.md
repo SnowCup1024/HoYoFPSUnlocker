@@ -4,10 +4,10 @@
 
 ## 按任务查阅
 
-- **设置与托盘**：窗口和控件见 `src/settings.h`、`src/settings.rc`、`src/settings_ids.h`，绘制见 `src/theme.h`，托盘和启动请求见 `src/app.cpp`。正常模式只显示已验证安装的游戏。保留双区服和中英文切换，首次打开和切换后控件应完整显示。游戏列表按区服固定名称，国服用中文，国际服用英文。自动配置说明按界面语言决定双语名称的先后。
-- **安装、配置与快捷方式**：见 `src/config.h`、`src/common.h` 和默认配置 `packaging/runtime/Config.json`。兼容旧配置和已有快捷方式。原神和星布谷地支持高级启动，当前配置中 `fps: 0` 表示跟随屏幕刷新率。界面和 BAT 的自动配置都只处理这两款游戏。快捷方式复用游戏图标，名称加 `【FPS解锁】`，重名时追加序号。
-- **帧率**：只改请求涉及的游戏。原神见 `src/genshin.cpp`，星布谷地见 `src/petit.cpp`。仅这两个模块有上游，来源见 `README.md` 的「上游项目与致谢」。星穹铁道和崩坏3见 `src/registry_fps.h`，从设置页直接启动官方安装目录的 EXE。每次通过加减按钮写入固定注册表项前，都要在设置窗口内展示变更并取得用户确认。
-- **崩溃与通知**：见 `src/log.h`。运行日志保留最近 10 次，`notifications.log` 持续追加。
+- **设置与托盘**：窗口和控件见 `src/ui/settings.h`、`src/ui/settings.rc`、`src/ui/settings_ids.h`，布局和绘制见 `src/ui/layout.cpp`、`src/ui/painting.cpp` 和 `src/ui/theme.h`，托盘与启动请求见 `src/app/tray.h` 和 `src/app/app.cpp`。正常模式只显示已验证安装的游戏。保留双区服和中英文切换，首次打开和切换后控件应完整显示。游戏列表按区服固定名称，国服用中文，国际服用英文。自动配置说明按界面语言决定双语名称的先后。
+- **安装、配置与快捷方式**：见 `src/core/config.h`、`src/core/installations.h`、`src/core/shortcuts.h`、`src/core/common.h` 和默认配置 `packaging/runtime/Config.json`。兼容旧配置和已有快捷方式。原神和星布谷地支持高级启动，当前配置中 `fps: 0` 表示跟随屏幕刷新率。界面和 BAT 的自动配置都只处理这两款游戏。快捷方式复用游戏图标，名称加 `【FPS解锁】`，重名时追加序号。
+- **帧率**：只改请求涉及的游戏。原神见 `src/fps/genshin.cpp`，星布谷地见 `src/fps/petit.cpp`。仅这两个模块有上游，来源见 `README.md` 的「上游项目与致谢」。星穹铁道和崩坏3见 `src/fps/registry_fps.h`，从设置页直接启动官方安装目录的 EXE。每次通过加减按钮写入固定注册表项前，都要在设置窗口内展示变更并取得用户确认。
+- **崩溃与通知**：见 `src/core/log.h`。运行日志保留最近 10 次，`notifications.log` 持续追加。
 
 ## 验证边界
 
