@@ -51,7 +51,7 @@ EXE 同目录的 `log/` 保存最近 10 次启动器运行的 UTF-8 文本日志
 
 ## 构建与验证
 
-安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在仓库根目录运行 `build.cmd` 生成 `dist/HoYoFPSUnlocker-2.0.1-beta.2-win-x64.zip`，构建文件位于 `build/`。
+安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在仓库根目录运行 `build.cmd` 生成 `dist/HoYoFPSUnlocker-2.0.1-beta.3-win-x64.zip`，构建文件位于 `build/`。
 
 `packaging/package_zip.py` 将 `packaging/runtime/` 中的默认配置和自动配置脚本复制到运行包，与 EXE 放在同一目录。程序读写的是 EXE 旁的 `Config.json`。
 
@@ -81,4 +81,4 @@ EXE 同目录的 `log/` 保存最近 10 次启动器运行的 UTF-8 文本日志
 
 ## 许可证
 
-项目采用 MIT 许可证。仓库保留 [LICENSE](LICENSE) 和上游版权声明，许可文本也嵌入在 EXE 和 DLL 的资源中。 [原神上游许可证](licenses/Genshin.txt) · [星布谷地上游许可证](licenses/PetitPlanet.txt)
+项目采用 MIT 许可证。根目录的 [LICENSE](LICENSE) 汇总了本项目及两个上游项目的版权声明和完整许可条款。EXE 和两个 DLL 各嵌入一份相同的许可文本。
