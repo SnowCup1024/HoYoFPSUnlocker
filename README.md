@@ -47,6 +47,19 @@ EXE 同目录的 `log/` 保存最近 10 次启动器运行的 UTF-8 文本日志
 
 离线测试源码位于 `tests/offline_test.cpp`。运行 `build.cmd test` 可验证安装识别、配置迁移、快捷方式、双语界面、注册表帧率设置和日志轮换。测试使用临时安装样本。
 
+### 构建目录
+
+| 目录 | 用途 |
+| --- | --- |
+| `build/obj/` | 编译和链接中间文件 |
+| `build/package/` | 当前运行包的 EXE、DLL、默认配置和 BAT |
+| `build/tests/` | 离线测试程序及其工作目录 |
+| `build/temp/YYYY-MM-DD/` | 临时验证脚本、截图和隔离样本 |
+
+前三个目录复用固定文件名，不按版本累积。`build.cmd temp` 创建并输出当天的临时目录。需要长期保留的文件请移出临时目录。
+
+普通构建和测试构建开始时自动检查过期目录。也可以单独运行 `build.cmd clean`，无需编译。只清理 `build/temp/` 下带 `.hoyofps-temp` 标记、按日期命名且整棵目录树至少 7 天未修改的目录。含符号链接、目录联接或其他重解析点的目录会跳过。清理不涉及运行包、测试程序或 `dist/`。
+
 ## 上游项目与致谢
 
 - 原神模块借鉴了 34736384 的 `UnlockerStub`，并将帧率控制逻辑适配到本工具。 [34736384/genshin-fps-unlock](https://github.com/34736384/genshin-fps-unlock)
