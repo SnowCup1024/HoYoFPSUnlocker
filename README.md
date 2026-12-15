@@ -6,7 +6,8 @@
   <a href="https://github.com/SnowCup1024/HoYoFPSUnlocker/releases/latest"><strong>下载最新正式版</strong></a> ·
   <a href="https://github.com/SnowCup1024/HoYoFPSUnlocker/releases">更新记录</a> ·
   <a href="https://github.com/SnowCup1024/HoYoFPSUnlocker/issues">反馈问题</a> ·
-  <a href="docs/development.md">开发指南</a>
+  <a href="docs/development.md">开发指南</a> ·
+  <a href="docs/README.en.md">English</a>
 </p>
 
 <p align="center">
@@ -99,7 +100,7 @@ HoYoFPSUnlocker 是第三方工具，使用前请阅读相应游戏的服务条�
 
 ## 项目沿革
 
-**1.0** 由 GPT‑6.2 Sol 制作，DeepSeek-V4.1-Flash-1017 制作了初版图形界面（GUI）。
+**1.0** 由 GPT‑6.2 Sol 制作，DeepSeek-V4.1-Flash-1017 制作了初版图形界面。
 
 **2.0 系列** 由 GPT-6.3 Astra 负责重构和后续升级。
 
