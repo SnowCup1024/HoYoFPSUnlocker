@@ -41,9 +41,11 @@ EXE 同目录的 `log/` 保存最近 10 次启动器运行的 UTF-8 文本日志
 
 ## 构建与验证
 
-安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在源码目录运行 `build.cmd` 生成 `dist/HoYoFPSUnlocker-2.0.1-beta.1-win-x64.zip`，构建文件位于 `build/`。
+安装 Visual Studio x64 C++ 工具链、带 C++/WinRT 的 Windows SDK 和 Python 3。在仓库根目录运行 `build.cmd` 生成 `dist/HoYoFPSUnlocker-2.0.1-beta.1-win-x64.zip`，构建文件位于 `build/`。
 
-运行 `build.cmd test` 可验证安装识别、配置迁移、快捷方式、双语界面、注册表帧率设置和日志轮换。测试使用临时安装样本。
+`packaging/package_zip.py` 将 `packaging/runtime/` 中的默认配置和自动配置脚本复制到运行包，与 EXE 放在同一目录。程序读写的是 EXE 旁的 `Config.json`。
+
+离线测试源码位于 `tests/offline_test.cpp`。运行 `build.cmd test` 可验证安装识别、配置迁移、快捷方式、双语界面、注册表帧率设置和日志轮换。测试使用临时安装样本。
 
 ## 上游项目与致谢
 

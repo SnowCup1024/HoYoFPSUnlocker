@@ -1,4 +1,4 @@
-#include "src/app.cpp"
+#include "../src/app.cpp"
 #include <windowsx.h>
 #include <iostream>
 #include <iomanip>

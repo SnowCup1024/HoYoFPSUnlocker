@@ -3,15 +3,17 @@ from pathlib import Path
 from shutil import copyfile
 from zipfile import ZIP_DEFLATED, ZipFile
 
-root = Path(__file__).resolve().parent
+packaging = Path(__file__).resolve().parent
+root = packaging.parent
+runtime = packaging / "runtime"
 stage = root / "build" / "package"
 files = ("HoYoFPSUnlocker.exe", "GenshinImpact.FPSUnlocker.dll", "Config.json",
          "PetitPlanet.FPSUnlocker.dll", "自动配置并生成快捷方式.bat")
-with (root / "Config.json").open(encoding="utf-8-sig") as data:
+with (runtime / "Config.json").open(encoding="utf-8-sig") as data:
     if not isinstance(json.load(data), dict):
         raise ValueError("Config.json must contain a JSON object")
 for name in ("Config.json", "自动配置并生成快捷方式.bat"):
-    copyfile(root / name, stage / name)
+    copyfile(runtime / name, stage / name)
 
 
 def pack(output, entries):
