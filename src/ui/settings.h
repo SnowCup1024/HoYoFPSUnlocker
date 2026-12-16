@@ -7,7 +7,7 @@
 #include <optional>
 #include <vector>
 
-inline constexpr wchar_t unlockerAppId[]=L"SnowCup1024.HoYoFPSUnlocker";
+inline constexpr wchar_t unlockerAppId[]=L"HoYoFPSUnlocker";
 
 class SettingsWindow {
     struct GameSettings {

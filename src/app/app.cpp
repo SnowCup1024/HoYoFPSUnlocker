@@ -1,4 +1,5 @@
 #include "tray.h"
+#include "notifications.h"
 #include "bettergi.h"
 #include "session.h"
 #include "../core/shortcuts.h"
@@ -99,20 +100,35 @@ struct App {
     fs::file_time_type configTime{};
     bool monitor=false;
     const wchar_t* label(const wchar_t* zh,const wchar_t* en) const { return model.label(zh,en); }
+    void updateTip(bool publish=true) {
+        std::wstring tip=unlockerAppId;
+        for (auto g:{Game::Genshin,Game::GenshinGlobal}) {
+            auto& session=sessions[size_t(g)];
+            if (session && session->capture.warned)
+                tip+=L"\n"+std::wstring(clientTitle(g))+label(L"：检测到 BetterGI，本次帧率不变。",
+                    L": BetterGI detected. FPS unchanged.");
+        }
+        if (tip==tray.szTip) return;
+        wcsncpy_s(tray.szTip,tip.c_str(),_TRUNCATE);
+        if (publish) {
+            auto update=tray;
+            update.uFlags=NIF_TIP;
+            Shell_NotifyIconW(NIM_MODIFY,&update);
+        }
+    }
     void addTray() {
         tray.cbSize=sizeof(tray); tray.hWnd=window; tray.uID=1;
         tray.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;
         tray.uCallbackMessage=trayMessage;
         tray.hIcon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(103));
-        wcscpy_s(tray.szTip,L"HoYoFPSUnlocker");
+        updateTip(false);
         Shell_NotifyIconW(NIM_ADD,&tray);
     }
     void notify(const std::wstring& message) {
-        auto info=tray; info.uFlags=NIF_INFO; info.dwInfoFlags=NIIF_INFO|NIIF_NOSOUND;
-        wcscpy_s(info.szInfoTitle,L"HoYoFPSUnlocker");
-        wcsncpy_s(info.szInfo,message.c_str(),_TRUNCATE);
+        auto info=makeNotification(tray,message);
         runLog.recordNotification(info.szInfoTitle,message);
-        Shell_NotifyIconW(NIM_MODIFY,&info);
+        if (Shell_NotifyIconW(NIM_MODIFY,&info)) runLog.write("Windows 通知已提交");
+        else runLog.write("Windows 通知提交失败");
     }
     void edit() {
         runLog.write("打开设置窗口");
@@ -164,10 +180,12 @@ struct App {
                 session.shown=true;
             }
             if (check && state->ready==1 && state->fps>60 && !session.capture.warned &&
-                session.capture.warnOnce(state->fps,betterGiMask(gameWindow(GetProcessId(session.process.get())))))
+                session.capture.warnOnce(state->fps,betterGiMask(gameWindow(GetProcessId(session.process.get()))))) {
+                updateTip();
                 notify(regionTitle(g,model.lang)+label(
                     L"：检测到 BetterGI 截图器，本次帧率不变。下次启动游戏时检测到截图器将使用 60 FPS。",
                     L": BetterGI capture detected. FPS is unchanged. Restart with capture active to use 60 FPS."));
+            }
             return;
         }
         const auto now=GetTickCount64();
@@ -217,6 +235,7 @@ struct App {
         }
         if (session) settings.setCompatibilityActive(g,false);
         session.reset();
+        updateTip();
         auto process=findRunning(g,entry.path);
         const bool launchedHere=!process && launch;
         if (launchedHere) {
@@ -245,6 +264,7 @@ struct App {
     void refreshWatch() {
         auto previous=model;
         if (!model.load(configPath,HKEY_CURRENT_USER)) return;
+        if (previous.lang!=model.lang) updateTip();
         for (auto game:games) {
             const auto& entry=model.entries[size_t(game)];
             auto& session=sessions[size_t(game)];
@@ -274,6 +294,7 @@ struct App {
                 else runLog.write("无法读取游戏退出码",GetLastError());
                 settings.setCompatibilityActive(g,false);
                 session.reset(); ended=true;
+                updateTip();
             }
             if (session) tickGame(g,*session);
             if (session && session->result.load() && !session->reported) {
@@ -305,6 +326,7 @@ struct App {
         switch (msg) {
         case trayMessage:
             if (lp==WM_RBUTTONUP) menu();
+            else if (lp==NIN_BALLOONSHOW) runLog.write("收到 Windows 通知显示回调");
             return 0;
         case requestMessage:
             if (wp==0) monitor=true;
@@ -407,6 +429,10 @@ int runApplication() {
             }
             if (!acquired) return 2;
         }
+        try {
+            if (!registerSender(HKEY_CURRENT_USER,baseDir()/L"log"/L"notification.png"))
+                runLog.write("通知名称或图标注册失败");
+        } catch (...) { runLog.write("通知发送方注册失败"); }
         App app; app.init();
         app.monitor=command==0;
         if (!fs::exists(configPath)) Config::update(configPath,[](Config&){ return false; });

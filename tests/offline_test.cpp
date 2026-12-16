@@ -1,4 +1,5 @@
 #include "../src/app/tray.h"
+#include "../src/app/notifications.h"
 #include "../src/app/bettergi.h"
 #include "../src/core/shortcuts.h"
 #include "../src/fps/display.h"
@@ -106,6 +107,24 @@ int wmain(int argc,wchar_t** argv) {
         auto status=RegLoadAppKeyW((root/L"private.hiv").c_str(),&hive,KEY_ALL_ACCESS,REG_PROCESS_APPKEY,0);
         if (status) throw std::system_error(int(status),std::system_category(),"private registry hive");
         const std::unique_ptr<std::remove_pointer_t<HKEY>,decltype(&RegCloseKey)> registry(hive,RegCloseKey);
+        const auto iconPath=root/L"notification.png";
+        check(registerSender(hive,iconPath) && fs::file_size(iconPath)>8 &&
+              registerSender(hive,iconPath),"register and reuse the embedded sender PNG");
+        auto senderValue=[&](const wchar_t* name) {
+            wchar_t value[1024]{};
+            DWORD bytes=sizeof(value);
+            return RegGetValueW(hive,LR"(Software\Classes\AppUserModelId\HoYoFPSUnlocker)",name,
+                RRF_RT_REG_SZ,nullptr,value,&bytes)==ERROR_SUCCESS ? std::wstring(value) : std::wstring();
+        };
+        check(senderValue(L"DisplayName")==L"HoYoFPSUnlocker" && senderValue(L"IconUri")==iconPath.wstring(),
+              "Windows notification sender name and icon path");
+        NOTIFYICONDATAW trayIcon{};
+        trayIcon.hIcon=LoadIconW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(103));
+        const auto notice=makeNotification(trayIcon,L"BetterGI");
+        check(notice.hBalloonIcon && notice.hBalloonIcon==trayIcon.hIcon &&
+              (notice.dwInfoFlags&NIIF_ICON_MASK)==NIIF_USER && (notice.dwInfoFlags&NIIF_NOSOUND) &&
+              std::wstring_view(notice.szInfoTitle)==L"HoYoFPSUnlocker" && std::wstring_view(notice.szInfo)==L"BetterGI",
+              "silent notification uses the application icon and title");
         auto desktop=root/L"desktop",file=root/L"Config.json";
         fs::create_directories(desktop);
         auto cfg=Config::blank();
