@@ -200,6 +200,7 @@ SettingsWindow::~SettingsWindow() {
 
 void SettingsWindow::show(HWND host, const fs::path& config, UINT launchCommand, UINT changeMessage,
     HKEY installs) {
+    keyboardNavigation = false;
     if (!dialog) {
         owner = host;
         file = config;
@@ -236,8 +237,18 @@ void SettingsWindow::show(HWND host, const fs::path& config, UINT launchCommand,
 bool SettingsWindow::handle(MSG& message) {
     if (!dialog || !IsWindowVisible(dialog) ||
         (message.hwnd!=dialog && !IsChild(dialog,message.hwnd))) return false;
-    if (message.message == WM_MOUSEWHEEL && scrollLimit &&
-        (message.hwnd == dialog || IsChild(dialog, message.hwnd))) {
+    const bool previous = keyboardNavigation;
+    if (message.message == WM_KEYDOWN && (message.wParam == VK_TAB ||
+        (message.wParam >= VK_LEFT && message.wParam <= VK_DOWN)))
+        keyboardNavigation = true;
+    if (message.message == WM_LBUTTONDOWN || message.message == WM_RBUTTONDOWN ||
+        message.message == WM_POINTERDOWN)
+        keyboardNavigation = false;
+    if (previous != keyboardNavigation) {
+        const auto focused = GetFocus();
+        if (focused && IsChild(dialog,focused)) InvalidateRect(focused,nullptr,FALSE);
+    }
+    if (message.message == WM_MOUSEWHEEL && scrollLimit) {
         scrollTo(scrollOffset - MulDiv(GET_WHEEL_DELTA_WPARAM(message.wParam), S(54), WHEEL_DELTA));
         return true;
     }

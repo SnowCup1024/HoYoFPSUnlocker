@@ -205,7 +205,8 @@ struct App {
         auto ticks=[](FILETIME t){ return (ULONGLONG(t.dwHighDateTime)<<32)|t.dwLowDateTime; };
         return ticks(now)-ticks(created)<=100000000ULL;
     }
-    void request(Game g,bool launch=true) {
+    void request(Game g,Handle process={}) {
+        const bool launch=!process;
         int i=int(g);
         if (isRegistryGame(g)) return;
         if (starting[i]) return;
@@ -231,7 +232,7 @@ struct App {
         if (session) settings.setCompatibilityActive(g,false);
         session.reset();
         updateTip();
-        auto process=findRunning(g,entry.path);
+        if (launch) process=findRunning(g,entry.path);
         const bool launchedHere=!process && launch;
         if (launchedHere) {
             logGame(g,"正在启动游戏");
@@ -275,6 +276,7 @@ struct App {
     }
     void poll() {
         bool ended=false;
+        Handle snapshot;
         std::error_code ec;
         auto changed=fs::last_write_time(configPath,ec);
         if (!ec && changed!=configTime) { configTime=changed; refreshWatch(); }
@@ -296,7 +298,12 @@ struct App {
                 notify(notices::forGame(g,model.lang,notices::adapterError(error)));
                 session->reported=true;
             }
-            if (monitor && !session && !model.entries[i].path.empty() && findRunning(g,model.entries[i].path)) request(g,false);
+            if (monitor && !session && !model.entries[i].path.empty()) {
+                // One snapshot per timer tick, shared by all configured clients.
+                if (!snapshot) snapshot.reset(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));
+                if (auto found=findRunning(g,model.entries[i].path,snapshot.get()))
+                    request(g,std::move(found));
+            }
         }
         if (ended && !monitor && std::ranges::none_of(sessions,[](const auto& s){ return bool(s); }))
             DestroyWindow(window);

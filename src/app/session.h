@@ -3,16 +3,19 @@
 #include <shellapi.h>
 #include <tlhelp32.h>
 constexpr DWORD accessToWatch=PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE;
-inline Handle findRunning(Game g,const fs::path& expected) {
-    Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));
+inline Handle findRunning(Game g,const fs::path& expected,HANDLE snapshot) {
     PROCESSENTRY32W pe{sizeof(pe)};
-    if (snapshot.get()==INVALID_HANDLE_VALUE || !Process32FirstW(snapshot.get(),&pe)) return {};
+    if (!snapshot || snapshot==INVALID_HANDLE_VALUE || !Process32FirstW(snapshot,&pe)) return {};
     do {
-        if (!gameFile(g,pe.szExeFile)) continue;
+        if (_wcsicmp(info(g).exe,pe.szExeFile)) continue;
         Handle process(OpenProcess(accessToWatch,FALSE,pe.th32ProcessID));
         if (process && same(processPath(process.get()).wstring(),expected.wstring())) return process;
-    } while (Process32NextW(snapshot.get(),&pe));
+    } while (Process32NextW(snapshot,&pe));
     return {};
+}
+inline Handle findRunning(Game g,const fs::path& expected) {
+    Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0));
+    return findRunning(g,expected,snapshot.get());
 }
 inline Handle execute(const fs::path& exe,const std::wstring& args={},const wchar_t* verb=L"open") {
     auto folder=exe.parent_path().wstring();

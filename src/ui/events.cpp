@@ -205,15 +205,17 @@ LRESULT CALLBACK SettingsWindow::buttonProc(HWND hwnd, UINT message, WPARAM wp, 
     switch (message) {
     case WM_MOUSEMOVE:
         if (!GetPropW(hwnd, hotProp)) {
-            SetPropW(hwnd, hotProp, reinterpret_cast<HANDLE>(1));
-            InvalidateRect(hwnd, nullptr, TRUE);
             TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd, 0};
-            TrackMouseEvent(&track);
+            if (TrackMouseEvent(&track) && SetPropW(hwnd, hotProp, reinterpret_cast<HANDLE>(1)))
+                InvalidateRect(hwnd, nullptr, FALSE);
         }
         break;
+    case WM_SHOWWINDOW:
+        if (wp) break;
+        [[fallthrough]];
     case WM_MOUSELEAVE:
         RemovePropW(hwnd, hotProp);
-        InvalidateRect(hwnd, nullptr, TRUE);
+        InvalidateRect(hwnd, nullptr, FALSE);
         break;
     case WM_SETCURSOR:
         if (self && IsWindowEnabled(hwnd) && isLinkStyle(int(id))) {
@@ -224,7 +226,7 @@ LRESULT CALLBACK SettingsWindow::buttonProc(HWND hwnd, UINT message, WPARAM wp, 
     case WM_ENABLE:
     case WM_SETFOCUS:
     case WM_KILLFOCUS:
-        InvalidateRect(hwnd, nullptr, TRUE);
+        InvalidateRect(hwnd, nullptr, FALSE);
         break;
     case WM_NCDESTROY:
         RemoveWindowSubclass(hwnd, buttonProc, id);

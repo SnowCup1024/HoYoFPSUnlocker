@@ -119,8 +119,9 @@ void SettingsWindow::drawButton(const DRAWITEMSTRUCT& item) {
     RECT r = item.rcItem;
     const bool disabled = (item.itemState & ODS_DISABLED) != 0;
     const bool pressed = (item.itemState & ODS_SELECTED) != 0;
-    const bool focused = (item.itemState & (ODS_FOCUS | ODS_NOFOCUSRECT)) == ODS_FOCUS;
-    const bool hot = GetPropW(item.hwndItem, hotProp) != nullptr;
+    const bool focused = (item.itemState & ODS_FOCUS) && !disabled &&
+        (keyboardNavigation || palette.highContrast);
+    const bool hot = !disabled && GetPropW(item.hwndItem, hotProp) != nullptr;
     size_t row{};
     int field{};
     const bool isRow = isRowId(id, row, field);
@@ -139,14 +140,12 @@ void SettingsWindow::drawButton(const DRAWITEMSTRUCT& item) {
     std::wstring caption = text(item.hwndItem);
     HFONT textFont = primary || secondary ? fonts.bodyStrong : fonts.body;
     if (stepper) textFont = fonts.bodyStrong;
-    if (!toggle) {
-        HDC measureDc = GetDC(item.hwndItem);
+    if (!caption.empty()) {
+        HDC measureDc = item.hDC;
         auto old = SelectObject(measureDc, textFont ? textFont : GetStockObject(DEFAULT_GUI_FONT));
         SIZE size{};
-        if (!caption.empty())
-            GetTextExtentPoint32W(measureDc, caption.c_str(), int(caption.size()), &size);
+        GetTextExtentPoint32W(measureDc, caption.c_str(), int(caption.size()), &size);
         SelectObject(measureDc, old);
-        ReleaseDC(item.hwndItem, measureDc);
         textWidth = size.cx;
     }
     const bool selected = (id == IDC_LANGUAGE_ZH && lang == Language::Chinese) ||
@@ -196,11 +195,6 @@ void SettingsWindow::drawButton(const DRAWITEMSTRUCT& item) {
             InflateRect(&frame,-1,-1);
             ui::strokeRound(graphics, frame, radius, border, 1.0f);
         }
-        if (focused) {
-            RECT ring{r.left + S(1), r.top + S(1), r.right - S(1), r.bottom - S(1)};
-            ui::strokeRound(graphics, ring, std::max(2, radius - S(1)),
-                primary ? palette.onAccent : palette.accent, 1.6f);
-        }
         if (toggle) {
             const bool checked = isRow && row < visible.size() &&
                 profiles[size_t(gameAt(row))].follow;
@@ -240,6 +234,19 @@ void SettingsWindow::drawButton(const DRAWITEMSTRUCT& item) {
                 ui::drawRefresh(graphics, icon, textColorValue);
             else if (id == IDC_LOCATE || id == IDC_EMPTY_LOCATE)
                 ui::drawFolder(graphics, icon, textColorValue);
+        }
+        // Focus belongs to keyboard navigation. Keep the selection underline independent.
+        if (focused) {
+            const auto color = primary ? palette.onAccent : palette.accentStrong;
+            if (palette.highContrast || toggle) {
+                RECT ring = r;
+                InflateRect(&ring,-1,-1);
+                ui::strokeRound(graphics,ring,toggle ? S(10) : radius,color,2.0f);
+            } else {
+                const int width = std::min(S(24),int(r.right-r.left)-S(6));
+                Gdiplus::SolidBrush mark(ui::gp(color));
+                graphics.FillRectangle(&mark,int(r.left+r.right-width)/2,S(2),width,S(2));
+            }
         }
         if (selected && (id == IDC_REGION_CN || id == IDC_REGION_GLOBAL)) {
             Gdiplus::SolidBrush underline(ui::gp(palette.accentStrong));

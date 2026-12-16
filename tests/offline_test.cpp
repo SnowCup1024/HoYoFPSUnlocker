@@ -34,6 +34,49 @@ void verifyLink(const fs::path& path,Game game,const fs::path& tool,const fs::pa
     winrt::check_hresult(link->GetWorkingDirectory(value,32768));
     check(same(value,tool.parent_path().wstring()),"shortcut working directory");
 }
+// Render a focused region button off-screen to exercise the actual owner-draw path.
+void checkFocusPainting(SettingsWindow& settings) {
+    if (ui::systemHighContrast()) return;
+    auto dialog=settings.window();
+    auto button=GetDlgItem(dialog,IDC_REGION_CN);
+    auto dpi=GetDpiForWindow(button);
+    auto dip=[dpi](int n){ return ui::dip(n,dpi); };
+    DRAWITEMSTRUCT item{};
+    item.CtlType=ODT_BUTTON;
+    item.CtlID=IDC_REGION_CN;
+    item.hwndItem=button;
+    item.itemState=ODS_FOCUS;
+    item.itemAction=ODA_DRAWENTIRE;
+    GetClientRect(button,&item.rcItem);
+    const int w=item.rcItem.right,h=item.rcItem.bottom;
+    auto dc=GetDC(button);
+    item.hDC=CreateCompatibleDC(dc);
+    auto bitmap=CreateCompatibleBitmap(dc,w,h);
+    ReleaseDC(button,dc);
+    auto previous=SelectObject(item.hDC,bitmap);
+    auto draw=[&]{
+        SendMessageW(dialog,WM_DRAWITEM,item.CtlID,reinterpret_cast<LPARAM>(&item));
+        return GetPixel(item.hDC,w/2,dip(3));
+    };
+    SendMessageW(button,WM_MOUSELEAVE,0,0);
+    const auto colors=ui::makePalette();
+    const bool initial=draw()==colors.page;
+    MSG tab{button,WM_KEYDOWN,VK_TAB};
+    settings.handle(tab);
+    const bool keyboard=draw()!=colors.page && GetPixel(item.hDC,dip(1),h/2)==colors.page;
+    MSG mouse{button,WM_LBUTTONDOWN,MK_LBUTTON};
+    settings.handle(mouse);
+    SendMessageW(button,WM_MOUSEMOVE,0,MAKELPARAM(5,5));
+    const bool hover=draw()==colors.ghostHover && GetPixel(item.hDC,dip(1),h/2)==colors.ghostHover;
+    SendMessageW(button,WM_MOUSELEAVE,0,0);
+    const bool cleared=draw()==colors.page;
+    SelectObject(item.hDC,previous);
+    DeleteObject(bitmap);
+    DeleteDC(item.hDC);
+    check(initial && keyboard,"keyboard navigation shows a short focus mark without a rectangular border");
+    check(hover && cleared,"mouse interaction retains the gray hover fill and clears keyboard focus styling");
+}
+
 int wmain(int argc,wchar_t** argv) {
     try {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
@@ -329,6 +372,7 @@ int wmain(int argc,wchar_t** argv) {
             HWND dialog=settings.window();
             check(dialog && GetDlgItem(dialog,IDC_REGION_CN) && GetDlgItem(dialog,IDC_REGION_GLOBAL),
                   "the native settings window has two region controls");
+            checkFocusPainting(settings);
             const auto label=[&](int id) {
                 wchar_t value[1024]{};
                 GetDlgItemTextW(dialog,id,value,1024);

@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from shutil import copyfile
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -7,6 +8,23 @@ packaging = Path(__file__).resolve().parent
 root = packaging.parent
 runtime = packaging / "runtime"
 stage = root / "build" / "package"
+# Check the public version before publishing an archive under that name.
+resources = (root / "src/resources/licenses.rc").read_text(encoding="utf-8")
+caption = (root / "src/ui/settings.rc").read_text(encoding="utf-8")
+versions = re.findall(r'VALUE "(?:File|Product)Version", "([^"]+)"', resources)
+if len(versions) != 2 or versions[0] != versions[1] or f'CAPTION "HoYoFPSUnlocker {versions[0]}"' not in caption:
+    raise ValueError("Inconsistent executable and window versions")
+version = versions[0]
+if not re.fullmatch(r"\d+\.\d+\.\d+( Beta [1-9]\d*)?", version):
+    raise ValueError(f"Unexpected version: {version}")
+release, _, beta = version.partition(" Beta ")
+numeric = release.replace(".", ",") + "," + (beta or "0")
+flags = "VS_FF_PRERELEASE" if beta else "0"
+for prop, value in (("FILEVERSION", numeric), ("PRODUCTVERSION", numeric), ("FILEFLAGS", flags)):
+    if not re.search(rf"^\s*{prop}\s+{value}\s*$", resources, re.MULTILINE):
+        raise ValueError(f"Expected {prop} {value} for {version}")
+archive_version = version.replace(" Beta ", "-beta.")
+
 files = ("HoYoFPSUnlocker.exe", "GenshinImpact.FPSUnlocker.dll", "Config.json",
          "PetitPlanet.FPSUnlocker.dll", "自动配置并生成快捷方式.bat")
 with (runtime / "Config.json").open(encoding="utf-8-sig") as data:
@@ -33,6 +51,6 @@ def pack(output, entries):
 
 
 pack(
-    root / "dist" / "HoYoFPSUnlocker-2.0.2-beta.5-win-x64.zip",
+    root / "dist" / f"HoYoFPSUnlocker-{archive_version}-win-x64.zip",
     {f"HoYoFPSUnlocker/{name}": stage / name for name in files},
 )

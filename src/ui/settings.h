@@ -63,6 +63,7 @@ class SettingsWindow {
     FeedbackKind shownFeedbackKind = FeedbackKind::Hint;
     std::wstring feedbackMessage;
     ULONGLONG feedbackUntil = 0;
+    bool keyboardNavigation = false;
     bool rendering = false;
     bool centered = false;
     int currentWidth = 0;
