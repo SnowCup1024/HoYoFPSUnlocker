@@ -28,7 +28,11 @@ Install the Visual Studio x64 C++ toolchain, the Windows SDK with C++/WinRT, and
 
 The build uses the system Universal C Runtime (UCRT) and statically links the C++ standard library and compiler runtime. The application and offline tests link against the same `settings.lib`. The library is only needed at build time.
 
-Run `build.cmd test` to build and run [the offline tests](../tests/offline_test.cpp). They use temporary installations to check detection, configuration migration and repair, shortcuts, both UI languages and their notifications, registry-based frame rate settings, and log rotation.
+### Offline tests
+
+Run `build.cmd test` to compile the UI, resources and [offline tests](../tests/offline_test.cpp) into `build/tests/`. This command skips the application executable, game DLLs and release ZIP. If the source has not changed, run `build\tests\offline.exe` directly to repeat the tests.
+
+Tests are grouped by feature and use temporary installations, a private registry hive and a temporary shortcut directory. UI checks cover keyboard navigation, region and language switching, frame rate input and canceling changes. To inspect hover colors, focus indicators or layout at different display scales, run an existing build with `HoYoFPSUnlocker.exe -test.debug`.
 
 ### Build directories
 
@@ -36,7 +40,7 @@ Run `build.cmd test` to build and run [the offline tests](../tests/offline_test.
 | --- | --- |
 | `build/obj/` | Compiler and linker output |
 | `build/package/` | Current executable, DLLs, default configuration and batch script |
-| `build/tests/` | Offline test executable and its working directory |
+| `build/tests/` | Offline test executable, intermediate files and temporary fixtures |
 | `build/temp/YYYY-MM-DD/` | Temporary verification scripts, screenshots and isolated test data |
 
 The first three directories reuse filenames across versions. Run `build.cmd temp` to create and print today's temporary directory. Move anything you want to keep outside the temporary directory.

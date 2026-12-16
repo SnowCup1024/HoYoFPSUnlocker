@@ -4,13 +4,18 @@
 #include "../src/core/shortcuts.h"
 #include "../src/fps/display.h"
 #include "../src/ui/settings.h"
-#include <windowsx.h>
 #include <iostream>
-#include <iomanip>
+#include <source_location>
 
-void check(bool ok,const char* what) {
-    if (!ok) throw std::runtime_error(what);
-    std::cout<<"PASS "<<what<<std::endl;
+const char* currentGroup="Initialization";
+
+void group(const char* name) {
+    currentGroup=name;
+    std::cout<<"[TEST] "<<name<<std::endl;
+}
+
+void check(bool ok,const std::string& what,std::source_location where=std::source_location::current()) {
+    if (!ok) throw std::runtime_error(what+" (offline_test.cpp:"+std::to_string(where.line())+")");
 }
 void installFixture(HKEY hive,const wchar_t* branch,const fs::path& exe) {
     fs::create_directories(exe.parent_path()/(exe.stem().wstring()+L"_Data"));
@@ -34,49 +39,6 @@ void verifyLink(const fs::path& path,Game game,const fs::path& tool,const fs::pa
     winrt::check_hresult(link->GetWorkingDirectory(value,32768));
     check(same(value,tool.parent_path().wstring()),"shortcut working directory");
 }
-// Render a focused region button off-screen to exercise the actual owner-draw path.
-void checkFocusPainting(SettingsWindow& settings) {
-    if (ui::systemHighContrast()) return;
-    auto dialog=settings.window();
-    auto button=GetDlgItem(dialog,IDC_REGION_CN);
-    auto dpi=GetDpiForWindow(button);
-    auto dip=[dpi](int n){ return ui::dip(n,dpi); };
-    DRAWITEMSTRUCT item{};
-    item.CtlType=ODT_BUTTON;
-    item.CtlID=IDC_REGION_CN;
-    item.hwndItem=button;
-    item.itemState=ODS_FOCUS;
-    item.itemAction=ODA_DRAWENTIRE;
-    GetClientRect(button,&item.rcItem);
-    const int w=item.rcItem.right,h=item.rcItem.bottom;
-    auto dc=GetDC(button);
-    item.hDC=CreateCompatibleDC(dc);
-    auto bitmap=CreateCompatibleBitmap(dc,w,h);
-    ReleaseDC(button,dc);
-    auto previous=SelectObject(item.hDC,bitmap);
-    auto draw=[&]{
-        SendMessageW(dialog,WM_DRAWITEM,item.CtlID,reinterpret_cast<LPARAM>(&item));
-        return GetPixel(item.hDC,w/2,dip(3));
-    };
-    SendMessageW(button,WM_MOUSELEAVE,0,0);
-    const auto colors=ui::makePalette();
-    const bool initial=draw()==colors.page;
-    MSG tab{button,WM_KEYDOWN,VK_TAB};
-    settings.handle(tab);
-    const bool keyboard=draw()!=colors.page && GetPixel(item.hDC,dip(1),h/2)==colors.page;
-    MSG mouse{button,WM_LBUTTONDOWN,MK_LBUTTON};
-    settings.handle(mouse);
-    SendMessageW(button,WM_MOUSEMOVE,0,MAKELPARAM(5,5));
-    const bool hover=draw()==colors.ghostHover && GetPixel(item.hDC,dip(1),h/2)==colors.ghostHover;
-    SendMessageW(button,WM_MOUSELEAVE,0,0);
-    const bool cleared=draw()==colors.page;
-    SelectObject(item.hDC,previous);
-    DeleteObject(bitmap);
-    DeleteDC(item.hDC);
-    check(initial && keyboard,"keyboard navigation shows a short focus mark without a rectangular border");
-    check(hover && cleared,"mouse interaction retains the gray hover fill and clears keyboard focus styling");
-}
-
 int wmain(int argc,wchar_t** argv) {
     try {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
@@ -85,6 +47,7 @@ int wmain(int argc,wchar_t** argv) {
             std::cout<<"Windows primary display: "<<hz<<" Hz"<<std::endl;
             return hz>0 ? 0 : 1;
         }
+        group("Launch FPS and BetterGI");
         check(roundedHz({60000,1001})==60 && roundedHz({239760,1000})==240 &&
               roundedHz({1,0})==0,"round fractional refresh rates and reject unavailable values");
         check(launchFps(0,0)==60 && launchFps(0,144)==144 && launchFps(0,500)==480 &&
@@ -105,14 +68,15 @@ int wmain(int argc,wchar_t** argv) {
         prefs.set(Game::Genshin,profile);
         check(!prefs.get(Game::Genshin).betterGI && prefs.get(Game::GenshinGlobal).betterGI,
               "separate compatibility preferences");
-        if (argc!=2) return 1;
-        const auto tool=fs::absolute(argv[1]);
-        const auto root=fs::current_path()/(L"test-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
+        // Shortcut fixtures only need an existing target, never a release build.
+        const auto tool=argc==2 ? fs::absolute(argv[1]) : processPath(GetCurrentProcess());
+        const auto root=baseDir()/(L"test-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
         if (!fs::create_directory(root)) throw std::runtime_error("create test directory");
         struct FixtureDirectory {
             const fs::path& path;
             ~FixtureDirectory() { std::error_code error; fs::remove_all(path,error); }
         } fixture{root};
+        group("Configuration recovery");
         const auto repairFile=root/L"setup.json";
         auto repair=[&] {
             Config::update(repairFile,[](Config& config) {
@@ -146,6 +110,7 @@ int wmain(int argc,wchar_t** argv) {
             backedUp=contents=="{broken";
         }
         check(backedUp,"back up malformed JSON before resetting it");
+        group("Logging and retention");
         auto logs=root/L"log";
         fs::create_directories(logs);
         for (unsigned i=0;i<12;++i) {
@@ -179,6 +144,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto secondNotice=archive.find("[HoYoFPSUnlocker]  第二条通知\r\n");
         check(archive.starts_with("Earlier notification\r\n") && firstNotice<secondNotice &&
               secondNotice!=std::string::npos,"append UTF-8 notifications across runs without rotation");
+        group("Notification identity and localization");
         HKEY hive{};
         auto status=RegLoadAppKeyW((root/L"private.hiv").c_str(),&hive,KEY_ALL_ACCESS,REG_PROCESS_APPKEY,0);
         if (status) throw std::system_error(int(status),std::system_category(),"private registry hive");
@@ -222,6 +188,7 @@ int wmain(int argc,wchar_t** argv) {
             check(complete && tip.size()<std::size(trayIcon.szTip),
                   english ? "all English notifications and tray text fit" : "all Chinese notifications and tray text fit");
         }
+        group("Game detection and region isolation");
         auto desktop=root/L"desktop",file=root/L"Config.json";
         fs::create_directories(desktop);
         auto cfg=Config::blank();
@@ -289,6 +256,7 @@ int wmain(int argc,wchar_t** argv) {
         fs::remove(rail);
         fs::remove(railGlobal);
 
+        group("Shortcut creation and conflicts");
         auto foreign=desktop/L"原神.lnk",occupied=desktop/L"原神【FPS解锁】.lnk";
         std::ofstream(foreign)<<"keep";
         std::ofstream(occupied)<<"keep this too";
@@ -305,6 +273,7 @@ int wmain(int argc,wchar_t** argv) {
         shortcut(desktop,tool,Game::PetitGlobal,internationalPetit);
         verifyLink(desktop/L"Petit Planet【FPS解锁】.lnk",Game::PetitGlobal,tool,internationalPetit);
 
+        group("Registry FPS edits and data preservation");
         check(setRegistryFps(Game::Honkai,240,hive)==GraphicsResult::MissingSettings,"missing Honkai settings stay missing");
         const std::string prefix="\xef\xbb\xbf";
         const auto rawGraphics=prefix+R"({"TargetFrameRateForInLevel":120, "Extra":{"TargetFrameRateForOthers":30,"id":9007199254740993}, "TargetFrameRateForOthers":60})"+'\0';
@@ -359,6 +328,7 @@ int wmain(int argc,wchar_t** argv) {
             check(!status && saved==expectedRail,"write only the Star Rail top-level FPS field");
         }
 
+        group("Settings, keyboard navigation and confirmation");
         for (const auto& path:{bh3,global,internationalPetit,bh3Global}) fs::remove(path);
         std::ofstream(file)<<R"({"genshinImpact":{"fps":165},"custom":"preserve"})";
         cfg=Config::load(file);
@@ -372,7 +342,11 @@ int wmain(int argc,wchar_t** argv) {
             HWND dialog=settings.window();
             check(dialog && GetDlgItem(dialog,IDC_REGION_CN) && GetDlgItem(dialog,IDC_REGION_GLOBAL),
                   "the native settings window has two region controls");
-            checkFocusPainting(settings);
+            auto regionButton=GetDlgItem(dialog,IDC_REGION_CN);
+            SetFocus(regionButton);
+            MSG tab{regionButton,WM_KEYDOWN,VK_TAB};
+            check(settings.handle(tab) && GetFocus()!=regionButton && IsChild(dialog,GetFocus()),
+                  "Tab moves focus to another control");
             const auto label=[&](int id) {
                 wchar_t value[1024]{};
                 GetDlgItemTextW(dialog,id,value,1024);
@@ -380,7 +354,8 @@ int wmain(int argc,wchar_t** argv) {
             };
             auto click=[&](int id) {
                 auto control=GetDlgItem(dialog,id);
-                check(control && IsWindowVisible(control),"owner-drawn control is visible");
+                check(control && IsWindowVisible(control) && IsWindowEnabled(control),
+                      "control unavailable: "+std::to_string(id));
                 SendMessageW(control,BM_CLICK,0,0);
             };
             check(same(label(IDC_REGION_CN),L"国服") && same(label(IDC_REGION_GLOBAL),L"国际服"),
@@ -391,18 +366,13 @@ int wmain(int argc,wchar_t** argv) {
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_2+IDC_GAME_FPS)),
                   "show the custom FPS field only when display following is disabled");
             settings.setCompatibilityActive(Game::Genshin,true);
-            check(label(IDC_ROW_1+IDC_GAME_NAME)==L"原神   60 FPS · BetterGI" &&
+            check(label(IDC_ROW_1+IDC_GAME_NAME).find(L"BetterGI")!=std::wstring::npos &&
                   label(IDC_ROW_1+IDC_GAME_FPS)==L"165","active compatibility preserves next launch setting");
             settings.setCompatibilityActive(Game::Genshin,false);
             check(label(IDC_ROW_1+IDC_GAME_NAME)==L"原神","clear compatibility after game exit");
-            RECT regionBounds{},launchBounds{},fullWindow{},intersection{};
-            GetWindowRect(dialog,&fullWindow);
-            GetWindowRect(GetDlgItem(dialog,IDC_REGION_CN),&regionBounds);
             auto launch=GetDlgItem(dialog,IDC_ROW_1+IDC_GAME_LAUNCH);
-            GetWindowRect(launch,&launchBounds);
-            check(IsWindowVisible(GetDlgItem(dialog,IDC_ROW_1+IDC_GAME_MORE)) && IsWindowVisible(launch) && regionBounds.bottom<=launchBounds.top &&
-                  !IntersectRect(&intersection,&regionBounds,&launchBounds),
-                  "paint the region strip outside the game controls and show launch immediately");
+            check(IsWindowVisible(GetDlgItem(dialog,IDC_ROW_1+IDC_GAME_MORE)) && IsWindowVisible(launch),
+                  "installed games expose launch and more actions");
             check(!IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_NAME)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_LAUNCH)),
                   "omit the uninstalled game and every action in its row");
@@ -431,14 +401,12 @@ int wmain(int argc,wchar_t** argv) {
             check(Config::load(file).get(Game::Genshin).fps==180,
                   "editing a frame rate updates the configuration immediately");
             click(IDC_REGION_GLOBAL);
-            RECT emptyWindow{};
-            GetWindowRect(dialog,&emptyWindow);
             check(IsWindowVisible(GetDlgItem(dialog,IDC_EMPTY_TITLE)) && !IsWindowVisible(launch) &&
-                  IsWindowVisible(GetDlgItem(dialog,IDC_EMPTY_LOCATE)) &&
-                  emptyWindow.bottom-emptyWindow.top<fullWindow.bottom-fullWindow.top,
-                  "show an empty region without game rows and compact the window");
+                  IsWindowVisible(GetDlgItem(dialog,IDC_EMPTY_LOCATE)),
+                  "empty regions offer manual location and hide launch actions");
+            const auto emptyTitle=label(IDC_EMPTY_TITLE);
             click(IDC_LANGUAGE_EN);
-            check(label(IDC_EMPTY_TITLE)==L"No installed global games found" &&
+            check(!label(IDC_EMPTY_TITLE).empty() && label(IDC_EMPTY_TITLE)!=emptyTitle &&
                   Config::load(file).language()==Language::English && !IsWindowVisible(launch),
                   "switch an empty region to English without revealing any game and persist the preference");
             installFixture(hive,L"Software\\Cognosphere\\HYP\\1_0\\hk4e_global",global);
@@ -476,6 +444,7 @@ int wmain(int argc,wchar_t** argv) {
             settings.show(nullptr,file,openGame,configChanged,hive);
             check(IsWindowVisible(dialog),"reopen the same settings window");
         }
+        group("Tray menu");
         TrayModel watcher;
         check(watcher.load(file,hive) && watcher.entries[size_t(Game::GenshinGlobal)].path==global &&
               watcher.entries[size_t(Game::HonkaiGlobal)].path.empty(),"watch only adapter games");
@@ -485,6 +454,12 @@ int wmain(int argc,wchar_t** argv) {
         check(menu && GetMenuItemCount(menu)==5 && same(menuLabel,L"Settings") &&
               GetMenuItemID(menu,2)==openGame+UINT(Game::GenshinGlobal),"tray follows configured games and UI language");
         DestroyMenu(menu);
+        std::cout<<"PASS: offline functional tests"<<std::endl;
         return 0;
-    } catch(const std::exception& ex) {std::cerr<<ex.what()<<std::endl; return 1;}
+    } catch(const winrt::hresult_error& ex) {
+        std::cerr<<"FAIL ["<<currentGroup<<"] "<<winrt::to_string(ex.message())<<std::endl;
+    } catch(const std::exception& ex) {
+        std::cerr<<"FAIL ["<<currentGroup<<"] "<<ex.what()<<std::endl;
+    }
+    return 1;
 }

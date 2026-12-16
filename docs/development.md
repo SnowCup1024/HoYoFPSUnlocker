@@ -28,7 +28,11 @@ Windows 通知的中英文文案集中在 [notifications.h](../src/app/notificat
 
 构建时使用系统 UCRT，静态链接 C++ 标准库和编译器运行库。主程序和离线测试共用构建时生成的 `settings.lib`，无需随运行包分发。
 
-离线测试源码位于 `tests/offline_test.cpp`。运行 `build.cmd test` 可验证安装识别、配置迁移、快捷方式、双语界面与通知、自动配置修复、注册表帧率设置和日志轮换。测试使用临时安装样本。
+### 离线测试
+
+运行 `build.cmd test` 只编译测试所需的界面、资源和[测试程序](../tests/offline_test.cpp)，输出到 `build/tests/`。该命令不会生成主程序、游戏 DLL 或发行 ZIP。源码未变时，可以直接运行 `build\tests\offline.exe` 复测。
+
+测试按功能分组，使用临时安装样本、私有注册表和临时快捷方式目录。界面检查覆盖键盘导航、区服与语言切换、帧率输入和取消确认等操作。需要检查悬停颜色、焦点样式或不同缩放比例下的布局时，使用已有的 `HoYoFPSUnlocker.exe -test.debug` 手动预览。
 
 ### 构建目录
 
@@ -36,7 +40,7 @@ Windows 通知的中英文文案集中在 [notifications.h](../src/app/notificat
 | --- | --- |
 | `build/obj/` | 编译和链接中间文件 |
 | `build/package/` | 当前运行包的 EXE、DLL、默认配置和 BAT |
-| `build/tests/` | 离线测试程序及其工作目录 |
+| `build/tests/` | 离线测试程序、测试编译产物及临时样本 |
 | `build/temp/YYYY-MM-DD/` | 临时验证脚本、截图和隔离样本 |
 
 前三个目录复用固定文件名，不按版本累积。`build.cmd temp` 创建并输出当天的临时目录。需要长期保留的文件请移出临时目录。
