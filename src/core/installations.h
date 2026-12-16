@@ -17,14 +17,19 @@ inline fs::path regPath(HKEY installs,const std::wstring& keyPath,const wchar_t*
 struct GameRegistryPaths { std::wstring primary, alternate; };
 
 inline GameRegistryPaths graphicsRegistryPaths(Game game) {
-    const auto& spec=info(game);
-    const auto mihoyo=std::wstring(L"Software\\miHoYo\\");
-    if (!spec.global) return {mihoyo+spec.chinese,{}};
-    if (spec.series==Series::StarRail)
-        return {L"Software\\Cognosphere\\Star Rail",{}};
-    if (spec.series==Series::Petit)
-        return {mihoyo+L"PetitPlanet",{}};
-    return {mihoyo+spec.english,{}};
+    // Windows key names are independent of display titles and launcher vendors.
+    // bh3_global covers multiple clients. Never try other regions' settings as fallbacks.
+    switch (game) {
+    case Game::Genshin:       return {LR"(Software\miHoYo\原神)",{}};
+    case Game::GenshinGlobal: return {LR"(Software\miHoYo\Genshin Impact)",{}};
+    case Game::Petit:         return {LR"(Software\miHoYo\星布谷地)",{}};
+    case Game::PetitGlobal:   return {LR"(Software\miHoYo\PetitPlanet)",{}};
+    case Game::Honkai:        return {LR"(Software\miHoYo\崩坏3)",{}};
+    case Game::HonkaiGlobal:  return {LR"(Software\miHoYo\Honkai Impact 3rd)",{}};
+    case Game::StarRail:      return {LR"(Software\miHoYo\崩坏：星穹铁道)",{}};
+    case Game::StarRailGlobal:return {LR"(Software\Cognosphere\Star Rail)",{}};
+    }
+    throw std::invalid_argument("unknown game");
 }
 
 inline fs::path discover(Game g,HKEY installs) {

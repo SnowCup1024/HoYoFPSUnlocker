@@ -113,6 +113,21 @@ int wmain(int argc,wchar_t** argv) {
             check(cfg.get(game).fps==defaultFps(game) && cfg.get(game).path.empty(),"new game defaults to the applicable FPS policy");
         check(cfg.language()==Language::Chinese,"Chinese is the default language");
 
+        // Expected branches and value names must not come from the implementation under test.
+        struct RegistryCase { Game game; const wchar_t* branch; };
+        for (const auto& [game,branch] : {
+                RegistryCase{Game::Genshin,LR"(Software\miHoYo\原神)"},
+                RegistryCase{Game::GenshinGlobal,LR"(Software\miHoYo\Genshin Impact)"},
+                RegistryCase{Game::Petit,LR"(Software\miHoYo\星布谷地)"},
+                RegistryCase{Game::PetitGlobal,LR"(Software\miHoYo\PetitPlanet)"},
+                RegistryCase{Game::StarRail,LR"(Software\miHoYo\崩坏：星穹铁道)"},
+                RegistryCase{Game::StarRailGlobal,LR"(Software\Cognosphere\Star Rail)"},
+                RegistryCase{Game::Honkai,LR"(Software\miHoYo\崩坏3)"},
+                RegistryCase{Game::HonkaiGlobal,LR"(Software\miHoYo\Honkai Impact 3rd)"}}) {
+            check(graphicsRegistryPaths(game).primary==branch,"exact client registry branch");
+        }
+        constexpr auto bhValue=L"GENERAL_DATA_V2_PersonalGraphicsSettingV2_h3480068519";
+        constexpr auto railValue=L"GraphicsSettings_Model_h2986158309";
         auto cn=root/L"CN installation"/L"YuanShen.exe";
         auto petit=root/L"Petit Planet CN"/L"PetitPlanet.exe";
         auto global=root/L"OS"/L"GenshinImpact.exe";
@@ -142,6 +157,22 @@ int wmain(int argc,wchar_t** argv) {
         check(discover(Game::Genshin,hive).empty(),"ignore an installation registration with no executable");
         installFixture(hive,L"Software\\miHoYo\\HYP\\1_1\\hk4e_cn",cn);
 
+        auto newer=root/L"New global"/L"GenshinImpact.exe";
+        installFixture(hive,LR"(Software\Cognosphere\HYP\1_1\hk4e_global)",newer);
+        check(discover(Game::GenshinGlobal,hive)==newer,"prefer HYP 1_1 over 1_0");
+        fs::remove(newer);
+        check(discover(Game::GenshinGlobal,hive)==global,"ignore stale HYP 1_1 and use 1_0");
+        auto rail=root/L"Star Rail CN"/L"StarRail.exe";
+        auto railGlobal=root/L"Star Rail Global"/L"StarRail.exe";
+        installFixture(hive,LR"(Software\miHoYo\HYP\1_1\hkrpg_cn)",rail);
+        installFixture(hive,LR"(Software\Cognosphere\HYP\1_1\hkrpg_global)",railGlobal);
+        check(discover(Game::StarRail,hive)==rail && discover(Game::StarRailGlobal,hive)==railGlobal &&
+              supportedInstallation(Game::StarRail,rail,hive) && supportedInstallation(Game::StarRailGlobal,railGlobal,hive) &&
+              !supportedInstallation(Game::StarRail,railGlobal,hive) && !supportedInstallation(Game::StarRailGlobal,rail,hive),
+              "separate Star Rail installations by launcher registration");
+        fs::remove(rail);
+        fs::remove(railGlobal);
+
         auto foreign=desktop/L"原神.lnk",occupied=desktop/L"原神【FPS解锁】.lnk";
         std::ofstream(foreign)<<"keep";
         std::ofstream(occupied)<<"keep this too";
@@ -163,7 +194,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto rawGraphics=prefix+R"({"TargetFrameRateForInLevel":120, "Extra":{"TargetFrameRateForOthers":30,"id":9007199254740993}, "TargetFrameRateForOthers":60})"+'\0';
         const auto expected=prefix+R"({"TargetFrameRateForInLevel":240, "Extra":{"TargetFrameRateForOthers":30,"id":9007199254740993}, "TargetFrameRateForOthers":240})"+'\0';
         for (auto game:{Game::Honkai,Game::HonkaiGlobal}) {
-            status=RegSetKeyValueW(hive,graphicsRegistryPaths(game).primary.c_str(),honkaiGraphicsValue,REG_BINARY,
+            status=RegSetKeyValueW(hive,graphicsRegistryPaths(game).primary.c_str(),bhValue,REG_BINARY,
                 rawGraphics.data(),static_cast<DWORD>(rawGraphics.size()));
             if (status) throw std::system_error(int(status),std::system_category(),"write graphics fixture");
         }
@@ -176,7 +207,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto readGraphics=[&](Game game) {
             std::string data(2048,'\0');
             DWORD size=static_cast<DWORD>(data.size());
-            auto error=RegGetValueW(hive,graphicsRegistryPaths(game).primary.c_str(),honkaiGraphicsValue,
+            auto error=RegGetValueW(hive,graphicsRegistryPaths(game).primary.c_str(),bhValue,
                 RRF_RT_REG_BINARY,nullptr,data.data(),&size);
             if (error) throw std::system_error(int(error),std::system_category(),"read graphics fixture");
             data.resize(size);
@@ -201,14 +232,14 @@ int wmain(int argc,wchar_t** argv) {
         const std::string expectedRail=R"({"FPS":120,"other":{"FPS":30}})";
         for (auto game:{Game::StarRail,Game::StarRailGlobal}) {
             const auto branch=graphicsRegistryPaths(game).primary;
-            status=RegSetKeyValueW(hive,branch.c_str(),starRailGraphicsValue,REG_BINARY,
+            status=RegSetKeyValueW(hive,branch.c_str(),railValue,REG_BINARY,
                 rawRail.data(),static_cast<DWORD>(rawRail.size()));
             if (status) throw std::system_error(int(status),std::system_category(),"Star Rail fixture");
             check(setRegistryFps(game,90,hive)==GraphicsResult::InvalidSettings &&
                   setRegistryFps(game,120,hive)==GraphicsResult::Applied,"enforce the supported Star Rail settings");
             std::string saved(expectedRail.size(),'\0');
             DWORD bytes=static_cast<DWORD>(saved.size());
-            status=RegGetValueW(hive,branch.c_str(),starRailGraphicsValue,RRF_RT_REG_BINARY,nullptr,saved.data(),&bytes);
+            status=RegGetValueW(hive,branch.c_str(),railValue,RRF_RT_REG_BINARY,nullptr,saved.data(),&bytes);
             check(!status && saved==expectedRail,"write only the Star Rail top-level FPS field");
         }
 
