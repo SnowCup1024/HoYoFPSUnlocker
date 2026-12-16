@@ -258,6 +258,27 @@ int wmain(int argc,wchar_t** argv) {
             check(!IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_NAME)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_3+IDC_GAME_LAUNCH)),
                   "omit the uninstalled game and every action in its row");
+            click(IDC_ROW_2+IDC_GAME_AUTO);
+            for (int row : {IDC_ROW_1,IDC_ROW_2}) {
+                const int field=row+IDC_GAME_FPS;
+                SetDlgItemTextW(dialog,field,L"165");
+                click(row+IDC_GAME_FPS_MINUS);
+                check(label(field)==L"120","custom FPS steps down to the previous preset");
+                click(row+IDC_GAME_FPS_MINUS);
+                check(label(field)==L"60" && !IsWindowEnabled(GetDlgItem(dialog,row+IDC_GAME_FPS_MINUS)),
+                      "minimum preset disables minus");
+                for (int preset : {120,240,360,480}) {
+                    click(row+IDC_GAME_FPS_PLUS);
+                    check(label(field)==std::to_wstring(preset),"step up one preset");
+                }
+                check(!IsWindowEnabled(GetDlgItem(dialog,row+IDC_GAME_FPS_PLUS)),"maximum preset disables plus");
+                SetDlgItemTextW(dialog,field,L"165");
+                check(IsWindowEnabled(GetDlgItem(dialog,row+IDC_GAME_FPS_PLUS))!=FALSE,
+                      "typing below maximum immediately enables plus");
+                click(row+IDC_GAME_FPS_PLUS);
+                check(label(field)==L"240","custom FPS steps up to the next preset");
+            }
+            click(IDC_ROW_2+IDC_GAME_AUTO);
             SetDlgItemTextW(dialog,IDC_ROW_1+IDC_GAME_FPS,L"180");
             check(Config::load(file).get(Game::Genshin).fps==180,
                   "editing a frame rate updates the configuration immediately");

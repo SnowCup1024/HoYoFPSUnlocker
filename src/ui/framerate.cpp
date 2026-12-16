@@ -1,12 +1,12 @@
 #include "settings.h"
 #include "../app/session.h"
 
-void SettingsWindow::updateFpsControls(size_t row) {
+void SettingsWindow::updateFpsControls(size_t row, bool syncText) {
     const auto game = gameAt(row);
     const auto& profile = profiles[size_t(game)];
     const auto field = control(row, IDC_GAME_FPS);
     const auto value = std::to_wstring(profile.fps);
-    if (text(field) != value) {
+    if (syncText && text(field) != value) {
         const bool previous = rendering;
         rendering = true;
         set(field, value);
@@ -116,7 +116,15 @@ void SettingsWindow::stepFps(size_t row, int delta) {
         stepRegistryFps(row,delta);
         return;
     }
-    setFps(row,std::clamp(profiles[size_t(game)].fps+delta,minimumFps,maximumFps));
+    static constexpr std::array levels{minimumFps,120,240,360,maximumFps};
+    const int current = profiles[size_t(game)].fps;
+    if (delta > 0) {
+        const auto next = std::ranges::upper_bound(levels, current);
+        if (next != levels.end()) setFps(row, *next);
+    } else {
+        const auto next = std::ranges::lower_bound(levels, current);
+        if (next != levels.begin()) setFps(row, *std::prev(next));
+    }
     updateFpsControls(row);
 }
 
@@ -127,7 +135,7 @@ void SettingsWindow::editFps(size_t row, bool finish) {
     const auto value = std::wcstol(input.c_str(), &end, 10);
     if (end != input.c_str() && !*end)
         setFps(row, int(std::clamp<long>(value,minimumFps,maximumFps)));
-    if (finish) updateFpsControls(row);
+    updateFpsControls(row, finish);
 }
 
 void SettingsWindow::toggleFollow(size_t row) {

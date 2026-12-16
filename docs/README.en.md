@@ -40,7 +40,7 @@ HoYoFPSUnlocker is a third-party tool. Review each game's terms of service befor
 
 Select **Auto setup** and confirm. The tool fills in the paths for installed games it detects and creates desktop shortcuts, keeping your existing frame rate settings. To create a shortcut for just one game, select **More** next to its name.
 
-The supported range is 60–480 FPS. Enter a target frame rate or enable **Follow refresh rate** to use the refresh rate of the monitor where the game starts. Moving the window or editing settings during play leaves the current limit unchanged. A Windows notification confirms that changes apply on the next launch.
+Use − or + to step through 60, 120, 240, 360 and 480 FPS, or enter any whole number from 60 to 480. Enable **Follow refresh rate** to use the refresh rate of the monitor where the game starts. Moving the window or editing settings during play leaves the current limit unchanged. A Windows notification confirms that changes apply on the next launch.
 
 For *Genshin Impact*, **BetterGI compatibility mode** is on by default under **More**. Run HoYoFPSUnlocker first, then launch the game through BetterGI’s capture feature. If the tool detects the capture overlay at startup, it displays **60 FPS · BetterGI** next to the game title and keeps the 60 FPS limit until the game exits. If it detects the overlay after a higher limit takes effect, it sends one Windows notification and keeps that limit.
 

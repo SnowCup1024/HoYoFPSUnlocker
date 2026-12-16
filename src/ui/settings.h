@@ -174,7 +174,7 @@ private:
     void browse(std::optional<Game> game);
 
     // framerate.cpp
-    void updateFpsControls(size_t row);
+    void updateFpsControls(size_t row, bool syncText = true);
     void showRegistryControls(size_t row,const RegistryFps& current);
     RegistryFps currentRegistry(Game game) const;
     void readRegistryControls(size_t row);
