@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <climits>
 namespace json = winrt::Windows::Data::Json;
-struct Entry { fs::path path; int fps=0; };
+struct Entry { fs::path path; int fps=0; bool betterGI=true; };
 
 struct Config {
     json::JsonObject root;
@@ -71,7 +71,8 @@ struct Config {
         auto n=obj.GetNamedNumber(L"fps",defaultFps(g));
         if (!(n>=0 && n<=INT_MAX) || n!=int(n)) throw std::runtime_error("fps");
         auto path=fs::path(obj.HasKey(L"path") ? std::wstring(obj.GetNamedString(L"path")) : L"").lexically_normal();
-        return {path.make_preferred(),normalizeFps(g,int(n))};
+        return {path.make_preferred(),normalizeFps(g,int(n)),
+                info(g).series!=Series::Genshin || obj.GetNamedBoolean(L"betterGI",true)};
     }
     Language language() const {
         return root.GetNamedString(L"language",L"zh-CN")==L"en" ? Language::English : Language::Chinese;
@@ -82,6 +83,8 @@ struct Config {
     void set(Game g,const Entry& entry) {
         fillMissing(g);
         auto obj=root.GetNamedObject(key(g));
+        if (info(g).series==Series::Genshin && (!entry.betterGI || obj.HasKey(L"betterGI")))
+            obj.SetNamedValue(L"betterGI",json::JsonValue::CreateBooleanValue(entry.betterGI));
         obj.SetNamedValue(L"path",json::JsonValue::CreateStringValue(entry.path.wstring()));
         obj.SetNamedValue(L"fps",json::JsonValue::CreateNumberValue(entry.fps));
     }

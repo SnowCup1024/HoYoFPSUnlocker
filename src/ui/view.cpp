@@ -1,6 +1,20 @@
 #include "settings.h"
 #include "../fps/display.h"
 
+void SettingsWindow::updateGameTitle(size_t row) {
+    const auto game = gameAt(row);
+    std::wstring title = clientTitle(game);
+    if (compatibilityActive[size_t(game)]) title += L"   60 FPS · BetterGI";
+    set(control(row, IDC_GAME_NAME), title);
+}
+
+void SettingsWindow::setCompatibilityActive(Game game, bool active) {
+    compatibilityActive[size_t(game)] = active;
+    if (dialog && !preview)
+        for (size_t row = 0; row < visible.size(); ++row)
+            if (gameAt(row) == game) updateGameTitle(row);
+}
+
 void SettingsWindow::feedback(const std::wstring& message, FeedbackKind kind) {
     feedbackMessage = message;
     feedbackKind = kind;
@@ -88,7 +102,7 @@ void SettingsWindow::render() {
         const auto& profile = profiles[size_t(game)];
         show(rows[row] + IDC_GAME_NAME, true);
         show(rows[row] + IDC_GAME_PATH, true);
-        set(control(row, IDC_GAME_NAME), clientTitle(game));
+        updateGameTitle(row);
         ensureIcon(game, profile.path);
         if (isRegistryGame(game)) {
             readRegistryControls(row);

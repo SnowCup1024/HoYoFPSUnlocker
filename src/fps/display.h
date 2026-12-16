@@ -35,22 +35,6 @@ inline int monitorHz(HMONITOR monitor) {
     return roundedHz({mode.dmDisplayFrequency,1});
 }
 
-struct DisplayTarget {
-    HMONITOR lastMonitor{};
-    ULONGLONG nextQuery{};
-    int lastHz=60;
-
-    int resolve(Game game,int configured,HMONITOR monitor,ULONGLONG now,int (*readHz)(HMONITOR)=monitorHz) {
-        if (configured || !allowsRefreshRate(game)) {
-            nextQuery=0;
-            return normalizeFps(game,configured);
-        }
-        if (monitor && (monitor!=lastMonitor || now>=nextQuery)) {
-            int hz=readHz(monitor);
-            if (hz>0) lastHz=std::clamp(hz,minimumFps,maximumFps);
-            lastMonitor=monitor;
-            nextQuery=now+5000;
-        }
-        return lastHz;
-    }
-};
+inline int launchFps(int configured,int hz) {
+    return configured ? configured : std::clamp(hz,minimumFps,maximumFps);
+}

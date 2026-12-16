@@ -15,6 +15,7 @@ class SettingsWindow {
         int fps = fallbackFps;
         bool follow = true;
         bool installed = false;
+        bool betterGI = true;
     };
     enum class FeedbackKind { Hint, Info, Success, Warning, Error };
     static constexpr std::array rows{IDC_ROW_1, IDC_ROW_2, IDC_ROW_3, IDC_ROW_4};
@@ -48,6 +49,8 @@ class SettingsWindow {
     Language lang = Language::Chinese;
     unsigned region = 0;
     std::array<GameSettings, games.size()> profiles;
+    std::array<bool,games.size()> compatibilityActive{};
+    void updateGameTitle(size_t row);
     std::vector<Game> visible;
     ui::Palette palette{};
     ui::Fonts fonts{};
@@ -85,6 +88,7 @@ public:
     SettingsWindow(const SettingsWindow&) = delete;
     SettingsWindow& operator=(const SettingsWindow&) = delete;
     ~SettingsWindow();
+    void setCompatibilityActive(Game game, bool active);
     void showPreview();
     void show(HWND host, const fs::path& config, UINT launchCommand, UINT changeMessage,
         HKEY installs = HKEY_CURRENT_USER);

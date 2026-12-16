@@ -11,6 +11,7 @@ void SettingsWindow::readProfiles() {
             try {
                 const auto entry = config.get(game);
                 profile.path = entry.path.wstring();
+                profile.betterGI = entry.betterGI;
                 profile.follow = entry.fps == 0;
                 if (entry.fps) profile.fps = entry.fps;
             } catch (...) {
@@ -25,7 +26,7 @@ void SettingsWindow::readProfiles() {
 }
 
 Entry SettingsWindow::configEntry(const GameSettings& profile) {
-    return {fs::path(profile.path), profile.follow ? 0 : profile.fps};
+    return {fs::path(profile.path), profile.follow ? 0 : profile.fps, profile.betterGI};
 }
 
 template<class Edit>

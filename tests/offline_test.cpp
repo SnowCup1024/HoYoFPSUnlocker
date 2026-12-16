@@ -1,4 +1,5 @@
 #include "../src/app/tray.h"
+#include "../src/app/bettergi.h"
 #include "../src/core/shortcuts.h"
 #include "../src/fps/display.h"
 #include "../src/ui/settings.h"
@@ -42,16 +43,24 @@ int wmain(int argc,wchar_t** argv) {
         }
         check(roundedHz({60000,1001})==60 && roundedHz({239760,1000})==240 &&
               roundedHz({1,0})==0,"round fractional refresh rates and reject unavailable values");
-        DisplayTarget target;
-        HMONITOR first=reinterpret_cast<HMONITOR>(1),second=reinterpret_cast<HMONITOR>(2);
-        auto rate=[](HMONITOR m){return reinterpret_cast<uintptr_t>(m)==1 ? 144 : 240;};
-        auto fail=[](HMONITOR){return 0;};
-        check(target.resolve(Game::Genshin,0,first,0,fail)==60,"startup fallback");
-        check(target.resolve(Game::Genshin,0,first,5000,rate)==144 &&
-              target.resolve(Game::Genshin,0,second,5100,rate)==240,"follow window between displays");
-        check(target.resolve(Game::Genshin,0,second,10500,fail)==240,"keep last rate during display changes");
-        check(target.resolve(Game::Genshin,0,second,16000,[](HMONITOR){return 120;})==120,"follow mode change on same display");
-        check(target.resolve(Game::Petit,165,second,16500,fail)==165,"explicit FPS overrides display");
+        check(launchFps(0,0)==60 && launchFps(0,144)==144 && launchFps(0,500)==480 &&
+              launchFps(165,240)==165,"launch display fallback, bounds and explicit FPS");
+        CaptureCheck early,late,absent;
+        check(!early.ready(100,true,false) && early.ready(1100,true,true) && early.compatible &&
+              !early.warnOnce(60,true),"capture during launch selects compatibility mode");
+        check(!late.ready(100,true,false) && late.ready(5100,true,false) && !late.compatible &&
+              !late.warnOnce(144,false) && late.warnOnce(144,true) && !late.warnOnce(144,true) &&
+              !late.compatible,"late capture only warns once without switching");
+        check(absent.ready(100,false,false) && !absent.warnOnce(60,true),"normal launch and existing 60 FPS");
+        check(sameCaptureArea({10,20,810,620},{11,19,810,620}) &&
+              !sameCaptureArea({10,20,810,620},{1010,20,1810,620}),"mask matches only game area");
+        auto prefs=Config::blank();
+        auto profile=prefs.get(Game::Genshin);
+        check(profile.betterGI,"compatibility defaults on");
+        profile.betterGI=false;
+        prefs.set(Game::Genshin,profile);
+        check(!prefs.get(Game::Genshin).betterGI && prefs.get(Game::GenshinGlobal).betterGI,
+              "separate compatibility preferences");
         if (argc!=2) return 1;
         const auto tool=fs::absolute(argv[1]);
         const auto root=fs::current_path()/(L"test-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64()));
@@ -233,6 +242,11 @@ int wmain(int argc,wchar_t** argv) {
             check(IsWindowVisible(GetDlgItem(dialog,IDC_ROW_1+IDC_GAME_FPS)) &&
                   !IsWindowVisible(GetDlgItem(dialog,IDC_ROW_2+IDC_GAME_FPS)),
                   "show the custom FPS field only when display following is disabled");
+            settings.setCompatibilityActive(Game::Genshin,true);
+            check(label(IDC_ROW_1+IDC_GAME_NAME)==L"原神   60 FPS · BetterGI" &&
+                  label(IDC_ROW_1+IDC_GAME_FPS)==L"165","active compatibility preserves next launch setting");
+            settings.setCompatibilityActive(Game::Genshin,false);
+            check(label(IDC_ROW_1+IDC_GAME_NAME)==L"原神","clear compatibility after game exit");
             RECT regionBounds{},launchBounds{},fullWindow{},intersection{};
             GetWindowRect(dialog,&fullWindow);
             GetWindowRect(GetDlgItem(dialog,IDC_REGION_CN),&regionBounds);

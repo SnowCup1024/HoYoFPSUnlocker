@@ -1,4 +1,5 @@
 #include "tray.h"
+#include "bettergi.h"
 #include "session.h"
 #include "../core/shortcuts.h"
 #include "../fps/display.h"
@@ -76,24 +77,12 @@ struct Session {
     std::thread adapter;
     std::atomic_int result{0};
     bool reported=false;
-    int configuredFps{};
-    DisplayTarget display;
+    Entry initial;
+    CaptureCheck capture;
+    bool skipped=false,shown=false;
+    ULONGLONG settingsNotice=0;
+    ULONGLONG timeout=GetTickCount64()+180000;
     Shared* state() const { return static_cast<Shared*>(view.get()); }
-    void applyTarget(Game game,int configured) {
-        configuredFps=configured;
-        if (!state()) return;
-        HMONITOR monitor{};
-        if (!configured) {
-            auto window=gameWindow(GetProcessId(process.get()));
-            monitor=window ? MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST) : display.lastMonitor;
-            if (!monitor) monitor=MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);
-        }
-        auto fps=display.resolve(game,configured,monitor,GetTickCount64());
-        if (state()->fps!=fps) {
-            InterlockedExchange(&state()->fps,fps);
-            logGame(game,"目标帧率",fps);
-        }
-    }
     ~Session() {
         if (state()) InterlockedExchange(&state()->active,0);
         if (adapter.joinable()) adapter.join();
@@ -131,20 +120,20 @@ struct App {
         reload();
         settings.show(window,configPath,openGame,configChanged);
     }
-    void begin(Game g,Entry entry,Handle process) {
-        const int i=int(g);
-        auto session=std::make_unique<Session>();
-        session->process=std::move(process);
-        DWORD pid=GetProcessId(session->process.get());
+    void startAdapter(Game g,Session* s,int fps) {
+        DWORD pid=GetProcessId(s->process.get());
         logGame(g,"会话开始，游戏进程 ID",pid);
-        session->mapping.reset(CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(Shared),mapName(pid).c_str()));
-        if (!session->mapping) throw std::runtime_error("mapping");
-        session->view.reset(MapViewOfFile(session->mapping.get(),FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(Shared)));
-        if (!session->view) throw std::runtime_error("view");
-        auto s=session.get();
+        s->mapping.reset(CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(Shared),mapName(pid).c_str()));
+        if (!s->mapping || GetLastError()==ERROR_ALREADY_EXISTS) throw std::runtime_error("mapping");
+        s->view.reset(MapViewOfFile(s->mapping.get(),FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(Shared)));
+        if (!s->view) throw std::runtime_error("view");
         auto state=s->state();
         DWORD parent=GetCurrentProcessId();
-        state->owner=parent; s->applyTarget(g,entry.fps); state->ready=0; InterlockedExchange(&state->active,1);
+        state->owner=parent;
+        state->fps=fps;
+        logGame(g,"目标帧率",fps);
+        state->ready=0;
+        InterlockedExchange(&state->active,1);
         bool needsAdmin=elevated(s->process.get()) && !elevated(GetCurrentProcess());
         s->adapter=std::thread([s,g,pid,parent,needsAdmin] {
             int result=4;
@@ -161,7 +150,47 @@ struct App {
             logGame(g,"帧率组件返回",static_cast<unsigned long>(result));
             s->result.store(result);
         });
-        sessions[i]=std::move(session);
+    }
+    void tickGame(Game g,Session& session) {
+        if (session.settingsNotice && GetTickCount64()>=session.settingsNotice) {
+            session.settingsNotice=0;
+            nextLaunch(g);
+        }
+        if (session.skipped || session.reported || session.result.load()) return;
+        const bool check=info(g).series==Series::Genshin && session.initial.betterGI;
+        if (auto state=session.state()) {
+            if (state->ready==1 && session.capture.compatible && !session.shown) {
+                settings.setCompatibilityActive(g,true);
+                session.shown=true;
+            }
+            if (check && state->ready==1 && state->fps>60 && !session.capture.warned &&
+                session.capture.warnOnce(state->fps,betterGiMask(gameWindow(GetProcessId(session.process.get())))))
+                notify(regionTitle(g,model.lang)+label(
+                    L"：检测到 BetterGI 截图器，本次帧率不变。下次启动游戏时检测到截图器将使用 60 FPS。",
+                    L": BetterGI capture detected. FPS is unchanged. Restart with capture active to use 60 FPS."));
+            return;
+        }
+        const auto now=GetTickCount64();
+        auto hwnd=gameWindow(GetProcessId(session.process.get()));
+        if (!hwnd) {
+            if (now>=session.timeout) session.result.store(5);
+            return;
+        }
+        if (check && !session.capture.ready(now,betterGiRunning(),betterGiMask(hwnd))) return;
+        const int configured=session.capture.compatible ? 60 : session.initial.fps;
+        const int hz=configured ? 0 : monitorHz(MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST));
+        try { startAdapter(g,&session,launchFps(configured,hz)); }
+        catch (...) { session.result.store(4); }
+    }
+    void nextLaunch(Game g) {
+        notify(regionTitle(g,model.lang)+label(L"正在运行，设置将在下次启动游戏时生效。",
+            L" is running. Settings will take effect on the next game launch."));
+    }
+    static bool recentLaunch(FILETIME created) {
+        FILETIME now{};
+        GetSystemTimeAsFileTime(&now);
+        auto ticks=[](FILETIME t){ return (ULONGLONG(t.dwHighDateTime)<<32)|t.dwLowDateTime; };
+        return ticks(now)-ticks(created)<=100000000ULL;
     }
     void request(Game g,bool launch=true) {
         int i=int(g);
@@ -183,12 +212,14 @@ struct App {
         }
         auto& session=sessions[i];
         if (session && alive(session->process.get())) {
-            session->applyTarget(g,entry.fps);
+            if (launch) nextLaunch(g);
             return;
         }
+        if (session) settings.setCompatibilityActive(g,false);
         session.reset();
         auto process=findRunning(g,entry.path);
-        if (!process && launch) {
+        const bool launchedHere=!process && launch;
+        if (launchedHere) {
             logGame(g,"正在启动游戏");
             process=execute(entry.path);
         }
@@ -198,14 +229,29 @@ struct App {
                 L": process path could not be verified. Frame rate adjustment was stopped."));
             return;
         }
-        begin(g,entry,std::move(process));
+        // Never attach to a game that was already running when this tool started,
+        // or one discovered late after a rescan or a path change.
+        FILETIME created{},self{},exitTime{},kernel{},user{};
+        const bool recent=launchedHere || (GetProcessTimes(process.get(),&created,&exitTime,&kernel,&user) &&
+            GetProcessTimes(GetCurrentProcess(),&self,&exitTime,&kernel,&user) &&
+            CompareFileTime(&created,&self)>=0 && recentLaunch(created));
+        session=std::make_unique<Session>();
+        session->process=std::move(process);
+        session->initial=entry;
+        session->skipped=!recent;
+        if (!recent) nextLaunch(g);
+        else tickGame(g,*session);
     }
     void refreshWatch() {
+        auto previous=model;
         if (!model.load(configPath,HKEY_CURRENT_USER)) return;
         for (auto game:games) {
             const auto& entry=model.entries[size_t(game)];
             auto& session=sessions[size_t(game)];
-            if (session && !entry.path.empty()) session->applyTarget(game,entry.fps);
+            const auto& old=previous.entries[size_t(game)];
+            if (session && alive(session->process.get()) && !entry.path.empty() &&
+                (entry.fps!=old.fps || entry.betterGI!=old.betterGI || entry.path!=old.path))
+                session->settingsNotice=GetTickCount64()+650;
         }
     }
     void reload() {
@@ -226,9 +272,10 @@ struct App {
                 if (GetExitCodeProcess(session->process.get(),&code))
                     logGame(g,"游戏进程退出码",code);
                 else runLog.write("无法读取游戏退出码",GetLastError());
+                settings.setCompatibilityActive(g,false);
                 session.reset(); ended=true;
             }
-            if (session && session->state() && !session->configuredFps && !session->reported) session->applyTarget(g,0);
+            if (session) tickGame(g,*session);
             if (session && session->result.load() && !session->reported) {
                 const int error=session->result.load();
                 const wchar_t* why=label(L"无法调整帧率，请检查游戏版本和运行日志。",L"Could not adjust FPS. Check the game version and run log.");

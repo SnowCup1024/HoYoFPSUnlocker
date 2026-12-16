@@ -54,6 +54,11 @@ void SettingsWindow::showMore(size_t row) {
     if (!menu) return;
     AppendMenuW(menu, MF_STRING, 1, label(L"更换路径…", L"Change path…"));
     AppendMenuW(menu, MF_STRING, 2, label(L"创建桌面快捷方式", L"Create desktop shortcut"));
+    if (info(game).series == Series::Genshin) {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING | (profiles[size_t(game)].betterGI ? MF_CHECKED : MF_UNCHECKED),
+            3, label(L"BetterGI 兼容模式", L"BetterGI compatibility mode"));
+    }
     RECT anchor{};
     GetWindowRect(control(row, IDC_GAME_MORE), &anchor);
     const auto command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_RIGHTBUTTON,
@@ -62,6 +67,11 @@ void SettingsWindow::showMore(size_t row) {
     if (row >= visible.size() || gameAt(row) != game) return;
     if (command == 1) browse(game);
     if (command == 2) apply(row, true);
+    if (command == 3) {
+        auto next = profiles[size_t(game)];
+        next.betterGI = !next.betterGI;
+        updateProfile(game, next);
+    }
 }
 
 void SettingsWindow::apply(size_t row, bool createLink) {
