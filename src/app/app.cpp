@@ -29,22 +29,19 @@ int configureAllGames() {
         bool changed=false;
         for (auto game:Config::profileOrder) {
             if (isRegistryGame(game)) continue;
-            try {
-                auto entry=installedEntry(config,game,HKEY_CURRENT_USER);
-                if (!entry) continue;
-                if (config.get(game).path!=entry->path || !config.root.HasKey(key(game))) {
-                    config.set(game,*entry);
-                    changed=true;
-                }
-                entries[size_t(game)]=std::move(entry);
-            } catch (...) {
-                logGame(game,"自动配置未读取到有效配置");
+            changed|=config.repairProfile(game);
+            auto entry=installedEntry(config,game,HKEY_CURRENT_USER);
+            if (!entry) continue;
+            if (config.get(game).path!=entry->path) {
+                config.set(game,*entry);
+                changed=true;
             }
+            entries[size_t(game)]=std::move(entry);
         }
         return changed;
-    });
+    },true);
     if (std::ranges::none_of(entries,[](const auto& entry){ return entry.has_value(); })) {
-        runLog.write("未检测到已安装的原神或星布谷地");
+        runLog.write("未检测到已安装的《原神》或《星布谷地》");
         return 3;
     }
     PWSTR raw{};
@@ -99,14 +96,15 @@ struct App {
     TrayModel model;
     fs::file_time_type configTime{};
     bool monitor=false;
-    const wchar_t* label(const wchar_t* zh,const wchar_t* en) const { return model.label(zh,en); }
     void updateTip(bool publish=true) {
         std::wstring tip=unlockerAppId;
         for (auto g:{Game::Genshin,Game::GenshinGlobal}) {
             auto& session=sessions[size_t(g)];
-            if (session && session->capture.warned)
-                tip+=L"\n"+std::wstring(clientTitle(g))+label(L"：检测到 BetterGI，本次帧率不变。",
-                    L": BetterGI detected. FPS unchanged.");
+            if (session && session->capture.warned) {
+                tip+=L"\n";
+                tip+=notices::betterGI(model.lang);
+                break;
+            }
         }
         if (tip==tray.szTip) return;
         wcsncpy_s(tray.szTip,tip.c_str(),_TRUNCATE);
@@ -182,9 +180,7 @@ struct App {
             if (check && state->ready==1 && state->fps>60 && !session.capture.warned &&
                 session.capture.warnOnce(state->fps,betterGiMask(gameWindow(GetProcessId(session.process.get()))))) {
                 updateTip();
-                notify(regionTitle(g,model.lang)+label(
-                    L"：检测到 BetterGI 截图器，本次帧率不变。下次启动游戏时检测到截图器将使用 60 FPS。",
-                    L": BetterGI capture detected. FPS is unchanged. Restart with capture active to use 60 FPS."));
+                notify(notices::forGame(g,model.lang,notices::betterGI));
             }
             return;
         }
@@ -201,8 +197,7 @@ struct App {
         catch (...) { session.result.store(4); }
     }
     void nextLaunch(Game g) {
-        notify(regionTitle(g,model.lang)+label(L"正在运行，设置将在下次启动游戏时生效。",
-            L" is running. Settings will take effect on the next game launch."));
+        notify(notices::forGame(g,model.lang,notices::nextLaunch));
     }
     static bool recentLaunch(FILETIME created) {
         FILETIME now{};
@@ -220,12 +215,12 @@ struct App {
         Entry entry;
         try { entry=Config::load(configPath).get(g); }
         catch (...) {
-            if (launch) notify(regionTitle(g,model.lang)+label(L"的配置无效。请打开设置检查。",L": invalid configuration. Open Settings to check."));
+            if (launch) notify(notices::forGame(g,model.lang,notices::invalidConfig));
             return;
         }
         if (!supportedInstallation(g,entry.path)) {
             logGame(g,"安装路径未通过验证");
-            if (launch) notify(regionTitle(g,model.lang)+label(L"尚未配置。请打开设置选择游戏路径。",L": not configured. Open Settings to choose the game executable."));
+            if (launch) notify(notices::forGame(g,model.lang,notices::missingPath));
             return;
         }
         auto& session=sessions[i];
@@ -244,8 +239,7 @@ struct App {
         }
         if (!process) return;
         if (!same(processPath(process.get()).wstring(),entry.path.wstring())) {
-            notify(regionTitle(g,model.lang)+label(L"的进程路径无法验证，已停止调整帧率。",
-                L": process path could not be verified. Frame rate adjustment was stopped."));
+            notify(notices::forGame(g,model.lang,notices::invalidPath));
             return;
         }
         // Never attach to a game that was already running when this tool started,
@@ -299,13 +293,7 @@ struct App {
             if (session) tickGame(g,*session);
             if (session && session->result.load() && !session->reported) {
                 const int error=session->result.load();
-                const wchar_t* why=label(L"无法调整帧率，请检查游戏版本和运行日志。",L"Could not adjust FPS. Check the game version and run log.");
-                if (error==2) why=label(L"无法访问游戏进程。",L"Could not access the game process.");
-                if (error==3) why=label(L"当前游戏版本的帧率位置未匹配。",L"The FPS setting could not be found in this game version.");
-                if (error==5) why=label(L"等待游戏窗口超时。",L"Timed out waiting for the game window.");
-                if (error==6) why=label(L"游戏 DLL 缺失或加载失败。",L"The FPS component is missing or could not load.");
-                if (error==7) why=label(L"帧率调整的提权请求已取消。",L"The elevation request was canceled.");
-                notify(regionTitle(g,model.lang)+L"\n"+why);
+                notify(notices::forGame(g,model.lang,notices::adapterError(error)));
                 session->reported=true;
             }
             if (monitor && !session && !model.entries[i].path.empty() && findRunning(g,model.entries[i].path)) request(g,false);
@@ -362,8 +350,7 @@ struct App {
         } catch (...) {
             runLog.write("托盘发生未知错误");
         }
-        self->notify(self->label(L"操作失败，请检查游戏路径、文件权限和配置。",
-            L"Operation failed. Check the game path, file permissions and settings."));
+        self->notify(notices::operationFailed(self->model.lang));
         return 0;
     }
     void init() {

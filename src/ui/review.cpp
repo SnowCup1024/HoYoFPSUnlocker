@@ -2,7 +2,7 @@
 
 void SettingsWindow::reviewAutoSetup() {
     std::wstring setupDetails=label(
-        L"检测两个区服的原神和星布谷地，更新安装路径并创建桌面快捷方式。\n已有同名快捷方式时会追加序号。\n\n默认配置（保留已有帧率设置）",
+        L"检测两个区服的《原神》和《星布谷地》，更新安装路径并创建桌面快捷方式。\n已有同名快捷方式时会追加序号。\n\n默认配置（保留已有帧率设置）",
         L"Detect Genshin Impact and Petit Planet in both regions, update paths and create desktop shortcuts.\nDuplicate names will be numbered.\n\nDefaults (existing FPS settings are kept)");
     for (auto game : {Game::Genshin,Game::Petit}) {
         const auto& spec=info(game);
@@ -56,6 +56,6 @@ void SettingsWindow::finishReview(bool confirmed) {
     render();
     if (owner) PostMessageW(owner,configChangedMessage,0,0);
     if (!result) feedback(label(L"已自动配置并创建快捷方式。",L"Setup completed and shortcuts created."),FeedbackKind::Success);
-    else if (result==3) feedback(label(L"未检测到原神或星布谷地。",L"No Genshin Impact or Petit Planet found."),FeedbackKind::Warning);
+    else if (result==3) feedback(label(L"未检测到已安装的《原神》或《星布谷地》。",L"No installations of Genshin Impact or Petit Planet found."),FeedbackKind::Warning);
     else feedback(label(L"快捷方式创建失败，请查看日志。",L"Shortcut creation failed. Check the log."),FeedbackKind::Error);
 }

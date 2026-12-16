@@ -70,6 +70,39 @@ int wmain(int argc,wchar_t** argv) {
             const fs::path& path;
             ~FixtureDirectory() { std::error_code error; fs::remove_all(path,error); }
         } fixture{root};
+        const auto repairFile=root/L"setup.json";
+        auto repair=[&] {
+            Config::update(repairFile,[](Config& config) {
+                bool changed=false;
+                for (auto game:games) changed|=config.repairProfile(game);
+                return changed;
+            },true);
+            return Config::load(repairFile);
+        };
+        check(repair().get(Game::Genshin).fps==120,"auto setup creates missing configuration");
+        std::ofstream(repairFile)<<"  ";
+        check(repair().get(Game::Petit).fps==0,"auto setup replaces blank configuration");
+        std::ofstream(repairFile)<<R"({"schemaVersion":1,"language":"en","genshinImpact":{"fps":"oops","betterGI":false,"custom":42},"petitplanet":{"fps":165,"path":7},"genshinImpactGlobal":false,"honkaiImpact3rd":{"custom":2}})";
+        const auto repaired=repair();
+        check(repaired.get(Game::Genshin).fps==120 && !repaired.get(Game::Genshin).betterGI &&
+              repaired.get(Game::GenshinGlobal).fps==120 && repaired.get(Game::Petit).fps==165 &&
+              repaired.get(Game::Petit).path.empty() && repaired.language()==Language::English &&
+              repaired.root.GetNamedObject(key(Game::Genshin)).GetNamedNumber(L"custom")==42 &&
+              repaired.root.GetNamedObject(key(Game::Honkai)).Size()==1,
+              "repair only malformed auto setup fields and preserve preferences");
+        std::ofstream(repairFile)<<"{broken";
+        bool refused=false;
+        try { Config::update(repairFile,[](Config&){return true;}); }
+        catch (const InvalidConfigJson&) { refused=true; }
+        check(refused && repair().get(Game::Genshin).fps==120,"only auto setup rebuilds invalid JSON");
+        bool backedUp=false;
+        for (const auto& item:fs::directory_iterator(root)) {
+            if (item.path().extension()!=L".bak") continue;
+            std::string contents;
+            std::ifstream(item.path())>>contents;
+            backedUp=contents=="{broken";
+        }
+        check(backedUp,"back up malformed JSON before resetting it");
         auto logs=root/L"log";
         fs::create_directories(logs);
         for (unsigned i=0;i<12;++i) {
@@ -125,6 +158,27 @@ int wmain(int argc,wchar_t** argv) {
               (notice.dwInfoFlags&NIIF_ICON_MASK)==NIIF_USER && (notice.dwInfoFlags&NIIF_NOSOUND) &&
               std::wstring_view(notice.szInfoTitle)==L"HoYoFPSUnlocker" && std::wstring_view(notice.szInfo)==L"BetterGI",
               "silent notification uses the application icon and title");
+        for (auto lang:{Language::Chinese,Language::English}) {
+            const bool english=lang==Language::English;
+            auto intact=[&](const std::wstring& message) {
+                const auto payload=makeNotification(trayIcon,message);
+                const bool ascii=std::ranges::all_of(message,[](wchar_t c){return c<128;});
+                return !message.empty() && ascii==english && message==payload.szInfo;
+            };
+            bool complete=intact(notices::operationFailed(lang));
+            for (auto game:{Game::Genshin,Game::GenshinGlobal,Game::Petit,Game::PetitGlobal}) {
+                for (auto body:{notices::betterGI,notices::nextLaunch,notices::invalidConfig,
+                                notices::missingPath,notices::invalidPath,notices::adapterError(2),
+                                notices::adapterError(3),notices::adapterError(4),notices::adapterError(5),
+                                notices::adapterError(6),notices::adapterError(7)}) {
+                    const auto message=notices::forGame(game,lang,body);
+                    complete&=intact(message) && message.ends_with(english ? body.en : body.zh);
+                }
+            }
+            const auto tip=std::wstring(unlockerAppId)+L"\n"+notices::betterGI(lang);
+            check(complete && tip.size()<std::size(trayIcon.szTip),
+                  english ? "all English notifications and tray text fit" : "all Chinese notifications and tray text fit");
+        }
         auto desktop=root/L"desktop",file=root/L"Config.json";
         fs::create_directories(desktop);
         auto cfg=Config::blank();

@@ -6,12 +6,12 @@
   <a href="https://github.com/SnowCup1024/HoYoFPSUnlocker/releases/latest"><strong>Download the latest release</strong></a> ·
   <a href="https://github.com/SnowCup1024/HoYoFPSUnlocker/releases">Release notes</a> ·
   <a href="https://github.com/SnowCup1024/HoYoFPSUnlocker/issues">Report an issue</a> ·
-  <a href="development.md">Developer guide (Chinese)</a> ·
+  <a href="development.en.md">Developer guide</a> ·
   <a href="https://github.com/SnowCup1024/HoYoFPSUnlocker">简体中文</a>
 </p>
 
 <p align="center">
-  <img src="settings.svg" width="720" alt="CN settings showing Genshin Impact at 120 FPS, Petit Planet following the display refresh rate, and both Honkai games side by side">
+  <img src="settings-en.svg" width="720" alt="Global settings showing Genshin Impact at 120 FPS, Petit Planet following the display refresh rate, and both Honkai games side by side">
 </p>
 
 ## Supported games and frame rates

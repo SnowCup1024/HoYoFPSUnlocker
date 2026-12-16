@@ -24,7 +24,11 @@ void SettingsWindow::showRegistryControls(size_t row,const RegistryFps& current)
     if (available && info(game).series==Series::Honkai && inGame!=current.values[1])
         value+=L"/"+std::to_wstring(current.values[1]);
     set(control(row, IDC_GAME_PATH),L"HKCU\\"+current.branch);
-    set(control(row, IDC_GAME_FPS_VALUE),value);
+    const auto field=control(row, IDC_GAME_FPS_VALUE);
+    // Keep paired limits such as 480/360 legible in the compact field.
+    auto font=value.size()>5 ? fonts.bodyStrong : fonts.heading;
+    SendMessageW(field,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+    set(field,value);
     EnableWindow(control(row, IDC_GAME_FPS_MINUS),available && nextRegistryFps(game,inGame,-1).has_value());
     EnableWindow(control(row, IDC_GAME_FPS_PLUS),available && nextRegistryFps(game,inGame,1).has_value());
 }

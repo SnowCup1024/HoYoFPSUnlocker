@@ -11,9 +11,13 @@
 namespace json = winrt::Windows::Data::Json;
 struct Entry { fs::path path; int fps=0; bool betterGI=true; };
 
+struct InvalidConfigJson : std::runtime_error {
+    InvalidConfigJson() : std::runtime_error("Config.json contains invalid JSON") {}
+};
+
 struct Config {
     json::JsonObject root;
-    bool repairReleasedDefault=false;
+    bool needsSave=false;
     static constexpr std::array profileOrder{
         Game::Genshin,Game::Petit,Game::StarRail,Game::Honkai,
         Game::GenshinGlobal,Game::PetitGlobal,Game::StarRailGlobal,Game::HonkaiGlobal
@@ -41,16 +45,23 @@ struct Config {
     static Config load(const fs::path& path,bool allowEmpty=false) {
         std::ifstream file(path,std::ios::binary);
         if (!file) throw std::runtime_error("read config");
-        std::ostringstream bytes; bytes<<file.rdbuf();
-        auto data=bytes.str();
+        file.exceptions(std::ios::badbit);
+        std::string data;
+        char buffer[4096];
+        while (file.read(buffer,sizeof(buffer)) || file.gcount())
+            data.append(buffer,static_cast<size_t>(file.gcount()));
         if (data.starts_with("\xef\xbb\xbf")) data.erase(0,3);
-        if (allowEmpty && data.find_first_not_of(" \r\n\t")==std::string::npos) return blank();
+        if (allowEmpty && data.find_first_not_of(" \r\n\t")==std::string::npos) {
+            auto empty=blank();
+            empty.needsSave=true;
+            return empty;
+        }
         Config cfg;
         if (!json::JsonObject::TryParse(winrt::to_hstring(data),cfg.root)) {
             // The shipped 1.2.1 defaults are recognizable and lack their final brace.
             if (!json::JsonObject::TryParse(winrt::to_hstring(data+"\n}"),cfg.root) ||
-                !isReleasedDefault(cfg.root)) throw std::runtime_error("Config.json contains invalid JSON");
-            cfg.repairReleasedDefault=true;
+                !isReleasedDefault(cfg.root)) throw InvalidConfigJson();
+            cfg.needsSave=true;
         }
         if (!cfg.root.HasKey(L"schemaVersion")) {
             // Older versions used zero as the default for both Genshin profiles.
@@ -59,7 +70,8 @@ struct Config {
                 auto value=cfg.root.Lookup(key(game));
                 if (value.ValueType()!=json::JsonValueType::Object) continue;
                 auto item=value.GetObject();
-                if (item.GetNamedNumber(L"fps",-1)==0)
+                if (item.HasKey(L"fps") && item.Lookup(L"fps").ValueType()==json::JsonValueType::Number &&
+                    item.GetNamedNumber(L"fps")==0)
                     item.SetNamedValue(L"fps",json::JsonValue::CreateNumberValue(defaultFps(game)));
             }
             cfg.root.SetNamedValue(L"schemaVersion",json::JsonValue::CreateNumberValue(1));
@@ -99,6 +111,33 @@ struct Config {
         }
         if (!item.HasKey(L"fps") || item.Lookup(L"fps").ValueType()==json::JsonValueType::Null) {
             item.SetNamedValue(L"fps",json::JsonValue::CreateNumberValue(defaultFps(g))); changed=true;
+        }
+        return changed;
+    }
+    // Auto setup repairs only the fields it owns, preserving other profiles and extensions.
+    bool repairProfile(Game game) {
+        if (isRegistryGame(game)) return false;
+        const auto name=key(game);
+        if (!root.HasKey(name) || root.Lookup(name).ValueType()!=json::JsonValueType::Object) {
+            root.SetNamedValue(name,json::JsonObject());
+            return fillMissing(game);
+        }
+        const auto item=root.GetNamedObject(name);
+        bool changed=fillMissing(game);
+        if (item.Lookup(L"path").ValueType()!=json::JsonValueType::String) {
+            item.SetNamedValue(L"path",json::JsonValue::CreateStringValue(L""));
+            changed=true;
+        }
+        const auto value=item.Lookup(L"fps");
+        const auto fps=value.ValueType()==json::JsonValueType::Number ? value.GetNumber() : -1;
+        if (!(fps>=0 && fps<=INT_MAX) || fps!=int(fps) || (fps!=0 && !validFps(game,int(fps)))) {
+            item.SetNamedValue(L"fps",json::JsonValue::CreateNumberValue(defaultFps(game)));
+            changed=true;
+        }
+        if (info(game).series==Series::Genshin && item.HasKey(L"betterGI") &&
+            item.Lookup(L"betterGI").ValueType()!=json::JsonValueType::Boolean) {
+            item.SetNamedValue(L"betterGI",json::JsonValue::CreateBooleanValue(true));
+            changed=true;
         }
         return changed;
     }
@@ -162,7 +201,7 @@ struct Config {
         }
     }
     template<class Edit>
-    static void update(const fs::path& path,Edit&& edit) {
+    static void update(const fs::path& path,Edit&& edit,bool autoSetup=false) {
         // Serialize updates from the tray and the independent setup process.
         Handle lock(CreateMutexW(nullptr,FALSE,L"Local\\HoYoFPSUnlocker.ConfigWrite.v1"));
         if (!lock) winrt::throw_last_error();
@@ -170,7 +209,16 @@ struct Config {
         if (wait!=WAIT_OBJECT_0 && wait!=WAIT_ABANDONED) throw std::runtime_error("configuration is busy");
         struct Release { HANDLE mutex; ~Release(){ ReleaseMutex(mutex); } } release{lock.get()};
         const bool exists=fs::exists(path);
-        auto config=exists ? load(path,true) : blank();
-        if (edit(config) || !exists || config.repairReleasedDefault) config.save(path);
+        Config config;
+        try { config=exists ? load(path,true) : blank(); }
+        catch (const InvalidConfigJson&) {
+            if (!autoSetup) throw;
+            auto backup=path;
+            backup+=L".invalid-"+std::to_wstring(GetTickCount64())+L".bak";
+            fs::copy_file(path,backup);
+            config=blank();
+            config.needsSave=true;
+        }
+        if (edit(config) || !exists || config.needsSave) config.save(path);
     }
 };

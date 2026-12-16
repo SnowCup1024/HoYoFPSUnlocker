@@ -52,10 +52,10 @@ void SettingsWindow::centerWindow() {
     centered = true;
 }
 
-int SettingsWindow::fpsFieldWidth() const { return S(62)+S(76)+S(26); }
+int SettingsWindow::fpsFieldWidth() const { return S(62)+S(56)+S(26); }
 
 void SettingsWindow::layoutFpsField(size_t row, int x, int y, bool editable) {
-    const int valueWidth=S(76);
+    const int valueWidth=fpsFieldWidth()-S(62)-S(26);
     const int plusX=x+S(62)+valueWidth;
     fpsFieldRects[row]={x,y,x+fpsFieldWidth(),y+S(30)};
     fpsFieldVisible[row]=true;
