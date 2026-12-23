@@ -72,7 +72,7 @@ extern "C" __declspec(dllexport) int WINAPI MaintainPetitFPS(DWORD pid,Shared* s
             if (!WriteProcessMemory(process.get(),reinterpret_cast<void*>(address),&fps,4,&written) || written!=4) return 4;
         }
         if (!state->ready) InterlockedExchange(&state->ready,1);
-        WaitForSingleObject(process.get(),250);
+        WaitForSingleObject(process.get(),fpsMaintenanceIntervalMs);
     }
     return 0;
 }

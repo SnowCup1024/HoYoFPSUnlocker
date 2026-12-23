@@ -65,7 +65,7 @@ void maintain() {
     while (s.active && alive(owner.get())) {
         LONG fps=s.fps;
         if (validFps(Game::Genshin,fps) && *limit!=fps) InterlockedExchange(limit,fps);
-        Sleep(62);
+        Sleep(fpsMaintenanceIntervalMs);
     }
 }
 DWORD WINAPI worker(void* module) {

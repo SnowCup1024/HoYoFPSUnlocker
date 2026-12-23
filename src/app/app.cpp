@@ -162,7 +162,7 @@ struct App {
             } catch (const std::system_error& e) { result=e.code().value()==ERROR_CANCELLED?7:2; }
             catch (...) {}
             logGame(g,"帧率组件返回",static_cast<unsigned long>(result));
-            s->result.store(result);
+            s->result.store(adapterResultAfterExitCheck(s->process.get(),result));
         });
     }
     void tickGame(Game g,Session& session) {
@@ -293,7 +293,7 @@ struct App {
                 updateTip();
             }
             if (session) tickGame(g,*session);
-            if (session && session->result.load() && !session->reported) {
+            if (session && session->result.load() && !session->reported && alive(session->process.get())) {
                 const int error=session->result.load();
                 notify(notices::forGame(g,model.lang,notices::adapterError(error)));
                 session->reported=true;

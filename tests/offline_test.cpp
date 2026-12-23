@@ -1,6 +1,7 @@
 #include "../src/app/tray.h"
 #include "../src/app/notifications.h"
 #include "../src/app/bettergi.h"
+#include "../src/app/session.h"
 #include "../src/core/shortcuts.h"
 #include "../src/fps/display.h"
 #include "../src/ui/settings.h"
@@ -47,6 +48,16 @@ int wmain(int argc,wchar_t** argv) {
             std::cout<<"Windows primary display: "<<hz<<" Hz"<<std::endl;
             return hz>0 ? 0 : 1;
         }
+        group("Adapter errors during game shutdown");
+        // A manual-reset timer models a process handle that stays signaled after exit.
+        Handle exiting(CreateWaitableTimerW(nullptr,TRUE,nullptr));
+        LARGE_INTEGER due{};
+        due.QuadPart=-50*10000LL;
+        check(exiting && SetWaitableTimer(exiting.get(),&due,0,nullptr,nullptr,FALSE),"schedule simulated exit");
+        check(adapterResultAfterExitCheck(exiting.get(),4)==0,"exit during maintenance failure");
+        check(adapterResultAfterExitCheck(exiting.get(),3)==0,"exit before startup error");
+        check(adapterResultAfterExitCheck(GetCurrentProcess(),4)==4,"preserve error while game remains running");
+        check(adapterResultAfterExitCheck(GetCurrentProcess(),0)==0,"preserve success");
         group("Launch FPS and BetterGI");
         check(roundedHz({60000,1001})==60 && roundedHz({239760,1000})==240 &&
               roundedHz({1,0})==0,"round fractional refresh rates and reject unavailable values");

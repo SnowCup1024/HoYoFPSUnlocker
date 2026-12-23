@@ -3,6 +3,12 @@
 #include <shellapi.h>
 #include <tlhelp32.h>
 constexpr DWORD accessToWatch=PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE;
+// Game resources can disappear before the process signals exit. Wait only on
+// the adapter worker, including when the result came from an elevated helper.
+inline int adapterResultAfterExitCheck(HANDLE process,int result) {
+    if (!result) return 0;
+    return WaitForSingleObject(process,1000)==WAIT_OBJECT_0 ? 0 : result;
+}
 inline Handle findRunning(Game g,const fs::path& expected,HANDLE snapshot) {
     PROCESSENTRY32W pe{sizeof(pe)};
     if (!snapshot || snapshot==INVALID_HANDLE_VALUE || !Process32FirstW(snapshot,&pe)) return {};

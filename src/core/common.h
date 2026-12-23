@@ -74,6 +74,7 @@ struct Shared { DWORD owner; volatile LONG fps, active, ready; };
 inline constexpr int minimumFps=60;
 inline constexpr int maximumFps=480;
 inline constexpr int fallbackFps=120;
+inline constexpr DWORD fpsMaintenanceIntervalMs=1000;
 inline constexpr std::array starRailFps{30,60,120};
 inline constexpr bool isRegistryGame(Game game) {
     return info(game).series==Series::Honkai || info(game).series==Series::StarRail;
