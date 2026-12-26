@@ -69,6 +69,17 @@ inline fs::path processPath(HANDLE process) {
 }
 inline fs::path baseDir() { return processPath(GetCurrentProcess()).parent_path(); }
 inline std::wstring mapName(DWORD pid) { return L"Local\\HoYoFPSUnlocker.v1.session." + std::to_wstring(pid); }
+// One controller timer signals one auto-reset event per active session.
+// Missed ticks coalesce instead of queuing writes after a stall.
+inline std::wstring tickName(DWORD pid) { return mapName(pid)+L".tick"; }
+inline Handle openFpsTick(DWORD pid) {
+    return Handle(OpenEventW(SYNCHRONIZE,FALSE,tickName(pid).c_str()));
+}
+inline bool waitFpsTick(HANDLE owner,HANDLE tick,HANDLE game=nullptr) {
+    const HANDLE handles[]{owner,game ? game : tick,tick};
+    const DWORD count=game ? 3 : 2;
+    return WaitForMultipleObjects(count,handles,FALSE,INFINITE)==WAIT_OBJECT_0+count-1;
+}
 // Only the controller changes fps and active. The adapter publishes readiness.
 struct Shared { DWORD owner; volatile LONG fps, active, ready; };
 inline constexpr int minimumFps=60;

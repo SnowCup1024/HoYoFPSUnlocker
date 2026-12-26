@@ -27,13 +27,13 @@
 
 HoYoFPSUnlocker is a third-party tool. Review each game's terms of service before using it.
 
-- For *Genshin Impact* and *Petit Planet*, the tool sets the frame rate limit in memory once at launch. For *Petit Planet*, it first waits for the game window to pass a drawing readiness check.
+- For *Genshin Impact* and *Petit Planet*, the tool checks the frame rate limit in memory once per second. If the game resets it during login or a scene change, the tool restores the launch target. Keep the tool running while playing.
 - For *Honkai: Star Rail* and *Honkai Impact 3rd*, the tool writes the new settings to the Windows registry after you confirm the changes.
 
 ## Quick start
 
 1. Download the archive ending in `-win-x64.zip` from [Releases](https://github.com/SnowCup1024/HoYoFPSUnlocker/releases/latest). Extract all files to the folder where you plan to keep the tool.
-2. Double-click `HoYoFPSUnlocker.exe`. The tool starts in the system tray. Right-click its icon and select **Settings**.
+2. Double-click `HoYoFPSUnlocker.exe` to open the main window. If the tool is already running, this brings the existing window to the front.
 3. Select your region. **CN** and **Global** have separate settings, so configure each region you use.
 
 ### *Genshin Impact* and *Petit Planet*
@@ -75,7 +75,7 @@ Save your graphics settings in the game, exit the game, then select **Rescan** i
 <details>
 <summary>How do I keep my settings and shortcuts when updating?</summary>
 
-When upgrading to 2.0.3 Beta 2 or later, exit the old version from the system tray and replace only `HoYoFPSUnlocker.exe`. Keep your existing `Config.json` and shortcuts. You can remove the two game DLLs from earlier versions.
+Exit the old version from the system tray and replace only `HoYoFPSUnlocker.exe`. Keep your existing `Config.json` and shortcuts. You can remove the two game DLLs from earlier versions.
 
 </details>
 

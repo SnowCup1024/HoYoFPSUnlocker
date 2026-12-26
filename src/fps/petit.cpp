@@ -66,14 +66,17 @@ int applyPetitFPS(DWORD pid,Shared* state,HANDLE owner) {
     if (!address) return 3;
     const LONG fps=state->fps;
     if (!validFps(Game::Petit,fps)) return 4;
-    if (state->active && !state->ready && alive(process.get()) && alive(owner)) {
+    auto tick=openFpsTick(pid);
+    if (!tick) return 4;
+    while (state->active && alive(process.get()) && alive(owner)) {
         LONG current{};
         if (!read(process.get(),address,&current,4)) return 4;
         if (current!=fps) {
             SIZE_T written{};
             if (!WriteProcessMemory(process.get(),reinterpret_cast<void*>(address),&fps,4,&written) || written!=4) return 4;
         }
-        InterlockedExchange(&state->ready,1);
+        if (!state->ready) InterlockedExchange(&state->ready,1);
+        if (!waitFpsTick(owner,tick.get(),process.get())) break;
     }
     return 0;
 }

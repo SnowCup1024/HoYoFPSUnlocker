@@ -26,7 +26,9 @@ Install the Visual Studio x64 C++ toolchain, the Windows SDK with C++/WinRT, and
 
 `packaging/package_zip.py` copies the default configuration and the auto setup script from `packaging/runtime/` into the package alongside the executable. The application reads and writes the `Config.json` next to the executable.
 
-The executable links the Petit Planet module directly and embeds the Genshin Impact DLL built in `build/obj/`. At Genshin Impact launch, the tool creates a temporary file, compares it byte for byte with the embedded resource, blocks writes and deletion while loading it, and attempts to remove it after unloading. Genshin Impact applies the limit once at launch. Petit Planet follows the upstream drawing check by requesting a redraw of the visible window and obtaining a device context. It retries failed checks once per second for up to 180 seconds and applies the limit once after the check passes.
+The executable links the Petit Planet module directly. It checks window drawing readiness before the first adjustment. The build embeds the Genshin Impact DLL from `build/obj/`. At launch, the tool creates a temporary file, compares it byte for byte with the embedded resource, blocks writes and deletion during use, and attempts cleanup when the session ends.
+
+The controller uses one 1,000 ms timer for process detection and FPS checks. After the initial adjustment, each worker waits on its own auto-reset event. It restores the launch target only when the limit differs. Shutdown wakes waiting workers.
 
 The build uses the system Universal C Runtime (UCRT) and statically links the C++ standard library and compiler runtime. The application and offline tests link against the same `settings.lib`. The library is only needed at build time.
 

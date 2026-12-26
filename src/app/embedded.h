@@ -34,7 +34,13 @@ struct TemporaryComponent {
     TemporaryComponent(const TemporaryComponent&)=delete;
     ~TemporaryComponent() {
         file.reset();
-        if (!path.empty()) DeleteFileW(path.c_str());
+        if (path.empty()) return;
+        // The game's worker may still be releasing its last module reference.
+        for (int attempt=0;attempt<10 && !DeleteFileW(path.c_str());++attempt) {
+            const auto error=GetLastError();
+            if (error!=ERROR_SHARING_VIOLATION && error!=ERROR_ACCESS_DENIED) break;
+            Sleep(25);
+        }
     }
     bool prepare(const fs::path& folder,std::span<const BYTE> bytes) {
         if (!path.empty() || bytes.empty() || bytes.size()>MAXDWORD || !folder.is_absolute()) return false;

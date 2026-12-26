@@ -58,6 +58,21 @@ int wmain(int argc,wchar_t** argv) {
         check(adapterResultAfterExitCheck(exiting.get(),3)==0,"exit before startup error");
         check(adapterResultAfterExitCheck(GetCurrentProcess(),4)==4,"preserve error while game remains running");
         check(adapterResultAfterExitCheck(GetCurrentProcess(),0)==0,"preserve success");
+        group("Shared FPS timer");
+        {
+            const auto pid=GetCurrentProcessId();
+            Handle source(CreateEventW(nullptr,FALSE,FALSE,tickName(pid).c_str()));
+            auto tick=openFpsTick(pid);
+            Handle owner(CreateEventW(nullptr,TRUE,FALSE,nullptr));
+            Handle game(CreateEventW(nullptr,TRUE,FALSE,nullptr));
+            check(source && tick && owner && game,"create isolated session events");
+            check(SetEvent(source.get()) && SetEvent(source.get()) && waitFpsTick(owner.get(),tick.get())
+                  && WaitForSingleObject(tick.get(),0)==WAIT_TIMEOUT,"merge queued ticks");
+            check(SetEvent(source.get()) && waitFpsTick(owner.get(),tick.get(),game.get()),"next Petit check");
+            check(SetEvent(game.get()) && SetEvent(source.get()) && !waitFpsTick(owner.get(),tick.get(),game.get()),
+                  "game exit takes priority over pending tick");
+            check(SetEvent(owner.get()) && !waitFpsTick(owner.get(),tick.get()),"stop when controller exits");
+        }
         group("Launch FPS and BetterGI");
         check(roundedHz({60000,1001})==60 && roundedHz({239760,1000})==240 &&
               roundedHz({1,0})==0,"round fractional refresh rates and reject unavailable values");
@@ -371,6 +386,10 @@ int wmain(int argc,wchar_t** argv) {
             check(dialog && GetDlgItem(dialog,IDC_REGION_CN) && GetDlgItem(dialog,IDC_REGION_GLOBAL),
                   "the native settings window has two region controls");
             auto regionButton=GetDlgItem(dialog,IDC_REGION_CN);
+            SendMessageW(dialog,WM_CLOSE,0,0);
+            check(!IsWindowVisible(dialog),"close hides the main window");
+            settings.show(nullptr,file,openGame,configChanged,hive);
+            check(settings.window()==dialog && IsWindowVisible(dialog),"reuse main window on activation");
             check(!petitWindowDrawing(nullptr) && !petitWindowDrawing(GetDlgItem(dialog,IDC_ROW_2+IDC_GAME_FPS))
                   && petitWindowDrawing(dialog),"Petit drawing check rejects missing or hidden windows and accepts a visible window");
             SetFocus(regionButton);

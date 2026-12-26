@@ -51,7 +51,7 @@ LONG* frameLimit() {
     }
     return nullptr;
 }
-void applyOnce() {
+void maintain() {
     Handle mapping(OpenFileMappingW(FILE_MAP_WRITE|FILE_MAP_READ,FALSE,mapName(GetCurrentProcessId()).c_str()));
     if (!mapping) return;
     View view(MapViewOfFile(mapping.get(),FILE_MAP_WRITE|FILE_MAP_READ,0,0,sizeof(Shared)));
@@ -59,15 +59,19 @@ void applyOnce() {
     auto& s=*static_cast<Shared*>(view.get());
     Handle owner(OpenProcess(SYNCHRONIZE,FALSE,s.owner));
     if (!alive(owner.get()) || !s.active || s.ready!=0) return;
-    auto limit=frameLimit();
+    auto tick=openFpsTick(GetCurrentProcessId());
+    auto limit=tick ? frameLimit() : nullptr;
     if (!limit) { InterlockedExchange(&s.ready,-1); return; }
     const LONG fps=s.fps;
     if (!s.active || !alive(owner.get()) || !validFps(Game::Genshin,fps)) return;
-    if (*limit!=fps) InterlockedExchange(limit,fps);
-    InterlockedExchange(&s.ready,1);
+    do {
+        if (!s.active) break;
+        if (*limit!=fps) InterlockedExchange(limit,fps);
+        if (!s.ready) InterlockedExchange(&s.ready,1);
+    } while (waitFpsTick(owner.get(),tick.get()));
 }
 DWORD WINAPI worker(void* module) {
-    try { applyOnce(); } catch (...) {}
+    try { maintain(); } catch (...) {}
     FreeLibraryAndExitThread(static_cast<HMODULE>(module),0);
 }
 }

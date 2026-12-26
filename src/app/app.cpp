@@ -70,7 +70,7 @@ LONG WINAPI recordUnhandledException(EXCEPTION_POINTERS* exception) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 struct Session {
-    Handle process,mapping;
+    Handle process,mapping,tick,stop;
     View view;
     std::thread adapter;
     std::atomic_int result{0};
@@ -83,6 +83,8 @@ struct Session {
     Shared* state() const { return static_cast<Shared*>(view.get()); }
     ~Session() {
         if (state()) InterlockedExchange(&state()->active,0);
+        if (tick) SetEvent(tick.get());
+        if (stop) SetEvent(stop.get());
         if (adapter.joinable()) adapter.join();
     }
 };
@@ -137,6 +139,12 @@ struct App {
     void startAdapter(Game g,Session* s,int fps) {
         DWORD pid=GetProcessId(s->process.get());
         logGame(g,"会话开始，游戏进程 ID",pid);
+        s->tick.reset(CreateEventW(nullptr,FALSE,FALSE,tickName(pid).c_str()));
+        if (!s->tick || GetLastError()==ERROR_ALREADY_EXISTS) throw std::runtime_error("session tick");
+        if (info(g).series==Series::Genshin) {
+            s->stop.reset(CreateEventW(nullptr,TRUE,FALSE,stopName(pid).c_str()));
+            if (!s->stop || GetLastError()==ERROR_ALREADY_EXISTS) throw std::runtime_error("session stop");
+        }
         s->mapping.reset(CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(Shared),mapName(pid).c_str()));
         if (!s->mapping || GetLastError()==ERROR_ALREADY_EXISTS) throw std::runtime_error("mapping");
         s->view.reset(MapViewOfFile(s->mapping.get(),FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(Shared)));
@@ -292,6 +300,8 @@ struct App {
                 session.reset(); ended=true;
                 updateTip();
             }
+            if (session && session->state() && session->state()->ready==1 && !session->result.load())
+                SetEvent(session->tick.get());
             if (session) tickGame(g,*session);
             if (session && session->result.load() && !session->reported && alive(session->process.get())) {
                 const int error=session->result.load();
@@ -324,7 +334,7 @@ struct App {
             else if (lp==NIN_BALLOONSHOW) runLog.write("收到 Windows 通知显示回调");
             return 0;
         case requestMessage:
-            if (wp==0) monitor=true;
+            if (wp==0) edit();
             else if (wp>=openGame && wp<openGame+games.size())
                 PostMessageW(window,WM_COMMAND,wp,0);
             return 1;
@@ -366,7 +376,8 @@ struct App {
         if (!CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"",WS_POPUP,0,0,0,0,nullptr,nullptr,wc.hInstance,this))
             throw std::runtime_error("window");
         ChangeWindowMessageFilterEx(window,requestMessage,MSGFLT_ALLOW,nullptr);
-        addTray(); SetTimer(window,1,1000,nullptr);
+        addTray();
+        if (!SetTimer(window,1,1000,nullptr)) throw std::runtime_error("session timer");
     }
 };
 int runApplication() {
@@ -414,7 +425,11 @@ int runApplication() {
             bool acquired=false;
             for (int i=0;i<100;++i) {
                 auto other=FindWindowW(windowClass,nullptr);
-                if (other && PostMessageW(other,requestMessage,command,0)) return 0;
+                if (other) {
+                    DWORD pid{};
+                    if (!command && GetWindowThreadProcessId(other,&pid)) AllowSetForegroundWindow(pid);
+                    if (PostMessageW(other,requestMessage,command,0)) return 0;
+                }
                 if (singleton) {
                     auto wait=WaitForSingleObject(singleton.get(),50);
                     if (wait==WAIT_OBJECT_0 || wait==WAIT_ABANDONED) { acquired=true; break; }
@@ -431,7 +446,7 @@ int runApplication() {
         app.monitor=command==0;
         if (!fs::exists(configPath)) Config::update(configPath,[](Config&){ return false; });
         app.reload();
-        if (command) PostMessageW(app.window,WM_COMMAND,command,0);
+        PostMessageW(app.window,WM_COMMAND,command ? command : editConfig,0);
         MSG msg{};
         while (GetMessageW(&msg,nullptr,0,0)>0) {
             if (app.settings.handle(msg)) continue;

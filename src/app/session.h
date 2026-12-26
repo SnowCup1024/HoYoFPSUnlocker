@@ -69,6 +69,7 @@ inline bool petitWindowDrawing(HWND window) {
     return true;
 }
 struct Unload { void operator()(HINSTANCE h) const { if(h) FreeLibrary(h); } };
+inline std::wstring stopName(DWORD pid) { return mapName(pid)+L".stop"; }
 using Library=std::unique_ptr<HINSTANCE__,Unload>;
 int applyPetitFPS(DWORD pid,Shared* state,HANDLE owner);
 inline int runAdapter(Game g,DWORD pid,DWORD parent) {
@@ -100,6 +101,8 @@ inline int runAdapter(Game g,DWORD pid,DWORD parent) {
         Sleep(300);
     }
     if (!active()) return 0;
+    Handle stop(OpenEventW(SYNCHRONIZE,FALSE,stopName(pid).c_str()));
+    if (!stop) return 2;
     TemporaryComponent component;
     std::error_code ec;
     auto folder=fs::temp_directory_path(ec);
@@ -120,6 +123,10 @@ inline int runAdapter(Game g,DWORD pid,DWORD parent) {
         Sleep(200);
     }
     UnhookWindowsHookEx(hook);
-    if (!active()) return 0;
-    return state->ready==1?0:3;
+    if (state->ready!=1) return active() ? 3 : 0;
+    // The game holds its own module reference until the session ends.
+    library.reset();
+    const HANDLE exits[]{process.get(),owner.get(),stop.get()};
+    WaitForMultipleObjects(3,exits,FALSE,INFINITE);
+    return 0;
 }
