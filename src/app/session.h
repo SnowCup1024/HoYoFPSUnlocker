@@ -57,6 +57,17 @@ inline HWND gameWindow(DWORD pid) {
     },reinterpret_cast<LPARAM>(&info));
     return info.window;
 }
+// PetitPlanet_fps_unlock, Utility/ProcessUtils.cs (MIT). A usable DC is
+// the upstream readiness heuristic, not proof that a frame was presented.
+inline bool petitWindowDrawing(HWND window) {
+    if (!window || !IsWindowVisible(window)) return false;
+    RedrawWindow(window,nullptr,nullptr,RDW_INTERNALPAINT|RDW_NOERASE|RDW_UPDATENOW);
+    UpdateWindow(window);
+    auto dc=GetDC(window);
+    if (!dc) return false;
+    ReleaseDC(window,dc);
+    return true;
+}
 struct Unload { void operator()(HINSTANCE h) const { if(h) FreeLibrary(h); } };
 using Library=std::unique_ptr<HINSTANCE__,Unload>;
 int applyPetitFPS(DWORD pid,Shared* state,HANDLE owner);
@@ -75,12 +86,20 @@ inline int runAdapter(Game g,DWORD pid,DWORD parent) {
     auto active=[&]{return state->active && alive(process.get()) && alive(owner.get());};
     HWND window{};
     auto deadline=GetTickCount64()+180000;
+    if (info(g).series==Series::Petit) {
+        const HANDLE exits[]{process.get(),owner.get()};
+        while (active() && !petitWindowDrawing(gameWindow(pid))) {
+            if (GetTickCount64()>=deadline) return 5;
+            auto wait=WaitForMultipleObjects(2,exits,FALSE,1000);
+            if (wait!=WAIT_TIMEOUT) return wait==WAIT_FAILED ? 2 : 0;
+        }
+        return active() ? applyPetitFPS(pid,state,owner.get()) : 0;
+    }
     while (active() && !(window=gameWindow(pid))) {
         if (GetTickCount64()>deadline) return 5;
         Sleep(300);
     }
     if (!active()) return 0;
-    if (info(g).series==Series::Petit) return applyPetitFPS(pid,state,owner.get());
     TemporaryComponent component;
     std::error_code ec;
     auto folder=fs::temp_directory_path(ec);

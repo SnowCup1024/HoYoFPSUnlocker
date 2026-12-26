@@ -371,6 +371,8 @@ int wmain(int argc,wchar_t** argv) {
             check(dialog && GetDlgItem(dialog,IDC_REGION_CN) && GetDlgItem(dialog,IDC_REGION_GLOBAL),
                   "the native settings window has two region controls");
             auto regionButton=GetDlgItem(dialog,IDC_REGION_CN);
+            check(!petitWindowDrawing(nullptr) && !petitWindowDrawing(GetDlgItem(dialog,IDC_ROW_2+IDC_GAME_FPS))
+                  && petitWindowDrawing(dialog),"Petit drawing check rejects missing or hidden windows and accepts a visible window");
             SetFocus(regionButton);
             MSG tab{regionButton,WM_KEYDOWN,VK_TAB};
             check(settings.handle(tab) && GetFocus()!=regionButton && IsChild(dialog,GetFocus()),
