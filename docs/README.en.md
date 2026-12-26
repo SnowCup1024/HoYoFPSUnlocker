@@ -27,7 +27,7 @@
 
 HoYoFPSUnlocker is a third-party tool. Review each game's terms of service before using it.
 
-- For *Genshin Impact* and *Petit Planet*, the tool adjusts the frame rate limit in memory once at launch.
+- For *Genshin Impact*, the tool sets the frame rate limit in memory once at launch. For *Petit Planet*, it checks the limit every second and restores the launch target if the game resets it. Keep the tool running while playing *Petit Planet*.
 - For *Honkai: Star Rail* and *Honkai Impact 3rd*, the tool writes the new settings to the Windows registry after you confirm the changes.
 
 ## Quick start
