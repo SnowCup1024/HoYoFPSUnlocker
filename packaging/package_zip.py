@@ -25,8 +25,10 @@ for prop, value in (("FILEVERSION", numeric), ("PRODUCTVERSION", numeric), ("FIL
         raise ValueError(f"Expected {prop} {value} for {version}")
 archive_version = version.replace(" Beta ", "-beta.")
 
-files = ("HoYoFPSUnlocker.exe", "GenshinImpact.FPSUnlocker.dll", "Config.json",
-         "PetitPlanet.FPSUnlocker.dll", "自动配置并生成快捷方式.bat")
+files = ("HoYoFPSUnlocker.exe", "Config.json", "自动配置并生成快捷方式.bat")
+module = (root / "build/obj/GenshinImpact.FPSUnlocker.dll").read_bytes()
+if not module or module not in (stage / files[0]).read_bytes():
+    raise ValueError("Embedded Genshin component differs from the build output")
 with (runtime / "Config.json").open(encoding="utf-8-sig") as data:
     if not isinstance(json.load(data), dict):
         raise ValueError("Config.json must contain a JSON object")

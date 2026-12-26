@@ -27,7 +27,7 @@
 
 HoYoFPSUnlocker is a third-party tool. Review each game's terms of service before using it.
 
-- For *Genshin Impact* and *Petit Planet*, the tool adjusts the frame rate limit in memory while the game runs.
+- For *Genshin Impact* and *Petit Planet*, the tool adjusts the frame rate limit in memory once at launch.
 - For *Honkai: Star Rail* and *Honkai Impact 3rd*, the tool writes the new settings to the Windows registry after you confirm the changes.
 
 ## Quick start
@@ -44,7 +44,7 @@ Use − or + to step through 60, 120, 240, 360 and 480 FPS, or enter any whole n
 
 For *Genshin Impact*, **BetterGI compatibility mode** is on by default under **More**. Run HoYoFPSUnlocker first, then launch the game through BetterGI’s capture feature. If the tool detects the capture overlay at startup, it displays **60 FPS · BetterGI** next to the game title and keeps the 60 FPS limit until the game exits. If it detects the overlay after a higher limit takes effect, it sends one Windows notification and keeps that limit.
 
-Select **Launch** or double-click the desktop shortcut. Shortcut names include `【FPS解锁】` by default. You can rename them without affecting how they work. Keep the tool running while you play. Closing the settings window leaves it in the system tray.
+Select **Launch** or double-click the desktop shortcut. Shortcut names include `【FPS解锁】` by default. You can rename them without affecting how they work. Closing the settings window leaves it in the system tray.
 
 ### *Honkai: Star Rail* and *Honkai Impact 3rd*
 
@@ -75,7 +75,7 @@ Save your graphics settings in the game, exit the game, then select **Rescan** i
 <details>
 <summary>How do I keep my settings and shortcuts when updating?</summary>
 
-Exit the old version from the system tray and back up `Config.json`. Extract the new release into the same folder, keeping your existing configuration file. Your shortcuts will continue to work.
+When upgrading to 2.0.3 Beta 2 or later, exit the old version from the system tray and replace only `HoYoFPSUnlocker.exe`. Keep your existing `Config.json` and shortcuts. You can remove the two game DLLs from earlier versions.
 
 </details>
 

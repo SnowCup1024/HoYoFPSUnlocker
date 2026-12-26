@@ -87,6 +87,23 @@ int wmain(int argc,wchar_t** argv) {
             const fs::path& path;
             ~FixtureDirectory() { std::error_code error; fs::remove_all(path,error); }
         } fixture{root};
+        group("Embedded component integrity");
+        {
+            constexpr BYTE sample[]{1,2,3,4};
+            constexpr BYTE altered[]{1,2,0,4};
+            fs::path staged;
+            {
+                TemporaryComponent component;
+                check(component.prepare(root,sample),"stage isolated component");
+                staged=component.path;
+                check(!lockVerifiedFile(staged,altered) && !lockVerifiedFile(staged,std::span(sample).first(3)),
+                      "reject changed or truncated contents");
+                Handle writer(CreateFileW(staged.c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr));
+                check(writer.get()==INVALID_HANDLE_VALUE && GetLastError()==ERROR_SHARING_VIOLATION,
+                      "block changes after verification");
+            }
+            check(!fs::exists(staged),"remove temporary component");
+        }
         group("Configuration recovery");
         const auto repairFile=root/L"setup.json";
         auto repair=[&] {

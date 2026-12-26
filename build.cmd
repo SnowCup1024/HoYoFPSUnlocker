@@ -35,10 +35,11 @@ if /i "%~1"=="test" (
     popd
     exit /b 0
 )
-cl %FLAGS% /LD %SRC%\fps\genshin.cpp licenses.res /link %LINKFLAGS% /IMPLIB:genshin.lib /OUT:..\package\GenshinImpact.FPSUnlocker.dll user32.lib || exit /b 1
-cl %FLAGS% /LD %SRC%\fps\petit.cpp licenses.res /link %LINKFLAGS% /IMPLIB:petit.lib /OUT:..\package\PetitPlanet.FPSUnlocker.dll || exit /b 1
+cl %FLAGS% /LD %SRC%\fps\genshin.cpp licenses.res /link %LINKFLAGS% /IMPLIB:genshin.lib /OUT:GenshinImpact.FPSUnlocker.dll user32.lib || exit /b 1
+rc /nologo /fo embedded.res %SRC%\resources\embedded.rc || exit /b 1
+cl %FLAGS% /c %SRC%\fps\petit.cpp || exit /b 1
 cl %FLAGS% /c %SRC%\app\app.cpp || exit /b 1
-cl /nologo app.obj settings.lib licenses.res settings.res /link %LINKFLAGS% /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /OUT:..\package\HoYoFPSUnlocker.exe %WINLIBS% || exit /b 1
+cl /nologo app.obj petit.obj embedded.res settings.lib licenses.res settings.res /link %LINKFLAGS% /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /OUT:..\package\HoYoFPSUnlocker.exe %WINLIBS% || exit /b 1
 popd
 python "%~dp0packaging\package_zip.py"
 exit /b %errorlevel%

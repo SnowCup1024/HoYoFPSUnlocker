@@ -10,7 +10,7 @@
 | --- | --- |
 | `src/app/` | 程序入口、启动请求、游戏会话和托盘菜单和 Windows 通知 |
 | `src/core/` | 游戏信息、配置、安装识别、快捷方式和日志 |
-| `src/fps/` | 两个游戏 DLL、注册表帧率设置和显示器刷新率 |
+| `src/fps/` | 游戏帧率模块、注册表帧率设置和显示器刷新率 |
 | `src/ui/` | 设置窗口、控件资源、布局、绘制、交互和确认页 |
 | `src/resources/` | 应用图标、版本信息及嵌入的许可证资源 |
 
@@ -26,6 +26,8 @@ Windows 通知的中英文文案集中在 [notifications.h](../src/app/notificat
 
 `packaging/package_zip.py` 将 `packaging/runtime/` 中的默认配置和自动配置脚本复制到运行包，与 EXE 放在同一目录。程序读写的是 EXE 旁的 `Config.json`。
 
+《星布谷地》模块直接链接到 EXE。《原神》DLL 在 `build/obj/` 中生成并作为资源嵌入 EXE。启动《原神》时，工具在临时目录中新建文件，逐字节比对内置资源，加载期间阻止写入和删除，卸载后尝试清理。两个模块都只在启动时调整一次帧率。
+
 构建时使用系统 UCRT，静态链接 C++ 标准库和编译器运行库。主程序和离线测试共用构建时生成的 `settings.lib`，无需随运行包分发。
 
 ### 离线测试
@@ -39,7 +41,7 @@ Windows 通知的中英文文案集中在 [notifications.h](../src/app/notificat
 | 目录 | 用途 |
 | --- | --- |
 | `build/obj/` | 编译和链接中间文件 |
-| `build/package/` | 当前运行包的 EXE、DLL、默认配置和 BAT |
+| `build/package/` | 当前运行包的 EXE、默认配置和 BAT |
 | `build/tests/` | 离线测试程序、测试编译产物及临时样本 |
 | `build/temp/YYYY-MM-DD/` | 临时验证脚本、截图和隔离样本 |
 

@@ -12,7 +12,7 @@
 ## 验证边界
 
 - 纯文档改动只检查文字、链接和路径，不升版本、不构建。
-- 编译和打包按 `docs/development.md` 的「构建与验证」使用 `build.cmd`。复用 `packaging/package_zip.py` 对 `dist/` 下运行 ZIP 的校验。根目录的 `LICENSE` 统一保留本项目及两个上游的版权声明和 MIT 全文，由 `src/resources/licenses.rc` 嵌入 EXE 和两个 DLL，每个文件各一份。
+- 编译和打包按 `docs/development.md` 的「构建与验证」使用 `build.cmd`。复用 `packaging/package_zip.py` 对 `dist/` 下运行 ZIP 的校验。根目录的 `LICENSE` 统一保留本项目及两个上游的版权声明和 MIT 全文，由 `src/resources/licenses.rc` 嵌入 EXE 和《原神》组件。《星布谷地》模块直接链接到 EXE，《原神》DLL 作为资源内置，运行包不单独分发 DLL。
 - 用户要求或存在明确回归风险时，做针对性的离线验证。离线测试源码在 `tests/offline_test.cpp`。界面可用 `HoYoFPSUnlocker.exe -test.debug` 预览全部游戏，修改仅在内存中生效。只有需要整组离线检查时才用 `build.cmd test`。禁止恢复或运行已移除的冒烟测试。
 - 调试和验证只用临时配置与隔离样本。临时脚本、截图和预览副本放在 `build.cmd temp` 输出的日期目录内，不散放在 `build/` 根目录。清理规则见 `docs/development.md` 的「构建目录」。禁止启动真实游戏、写入真实游戏注册表或改动用户桌面快捷方式。游戏内实测留给用户。
 

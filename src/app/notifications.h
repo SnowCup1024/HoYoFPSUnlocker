@@ -38,8 +38,8 @@ inline constexpr Text windowTimeout{
     L"等待游戏窗口超时，请确认游戏已正常启动。",
     L"Timed out waiting for the game window. Check that the game started successfully."};
 inline constexpr Text missingDll{
-    L"帧率调整组件缺失或加载失败，请检查游戏对应的 DLL 文件。",
-    L"The frame rate component is missing or could not be loaded. Check the DLL for this game."};
+    L"无法验证或加载内置帧率组件，请检查临时目录权限或重新下载程序。",
+    L"Could not verify or load the built-in FPS component. Check temporary folder permissions or download the app again."};
 inline constexpr Text elevationCanceled{
     L"已取消管理员权限请求，本次不调整帧率。",
     L"The administrator permission request was canceled. The frame rate will stay unchanged."};

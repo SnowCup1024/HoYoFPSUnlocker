@@ -1,5 +1,6 @@
 #pragma once
 #include "../core/installations.h"
+#include "embedded.h"
 #include <shellapi.h>
 #include <tlhelp32.h>
 constexpr DWORD accessToWatch=PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE;
@@ -58,6 +59,7 @@ inline HWND gameWindow(DWORD pid) {
 }
 struct Unload { void operator()(HINSTANCE h) const { if(h) FreeLibrary(h); } };
 using Library=std::unique_ptr<HINSTANCE__,Unload>;
+int applyPetitFPS(DWORD pid,Shared* state,HANDLE owner);
 inline int runAdapter(Game g,DWORD pid,DWORD parent) {
     if (isRegistryGame(g)) return 2;
     Handle owner(OpenProcess(accessToWatch,FALSE,parent));
@@ -78,14 +80,13 @@ inline int runAdapter(Game g,DWORD pid,DWORD parent) {
         Sleep(300);
     }
     if (!active()) return 0;
-    auto dll=baseDir()/(info(g).series==Series::Genshin?L"GenshinImpact.FPSUnlocker.dll":L"PetitPlanet.FPSUnlocker.dll");
-    Library library(LoadLibraryExW(dll.c_str(),nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32|LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR));
+    if (info(g).series==Series::Petit) return applyPetitFPS(pid,state,owner.get());
+    TemporaryComponent component;
+    std::error_code ec;
+    auto folder=fs::temp_directory_path(ec);
+    if (ec || !component.prepare(folder,embeddedGenshin(GetModuleHandleW(nullptr)))) return 6;
+    Library library(LoadLibraryExW(component.path.c_str(),nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32));
     if (!library) return 6;
-    if (info(g).series==Series::Petit) {
-        using Adapter=int(WINAPI*)(DWORD,Shared*,HANDLE);
-        auto entry=reinterpret_cast<Adapter>(GetProcAddress(library.get(),"MaintainPetitFPS"));
-        return entry?entry(pid,state,owner.get()):6;
-    }
     auto callback=reinterpret_cast<HOOKPROC>(GetProcAddress(library.get(),"FpsHook"));
     if (!callback) return 6;
     DWORD verifiedPid{};

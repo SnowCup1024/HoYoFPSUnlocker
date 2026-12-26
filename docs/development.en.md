@@ -10,7 +10,7 @@ All paths below are relative to the repository root.
 | --- | --- |
 | `src/app/` | Entry point, launch requests, game sessions, tray menu and Windows notifications |
 | `src/core/` | Game metadata, configuration, installation detection, shortcuts and logging |
-| `src/fps/` | Both game DLLs, registry-based frame rate settings and display refresh rate detection |
+| `src/fps/` | Game FPS modules, registry-based frame rate settings and display refresh rate detection |
 | `src/ui/` | Settings window, control resources, layout, drawing, input and confirmation screens |
 | `src/resources/` | App icon, version details and embedded license resources |
 
@@ -26,11 +26,13 @@ Install the Visual Studio x64 C++ toolchain, the Windows SDK with C++/WinRT, and
 
 `packaging/package_zip.py` copies the default configuration and the auto setup script from `packaging/runtime/` into the package alongside the executable. The application reads and writes the `Config.json` next to the executable.
 
+The executable links the Petit Planet module directly and embeds the Genshin Impact DLL built in `build/obj/`. At Genshin Impact launch, the tool creates a temporary file, compares it byte for byte with the embedded resource, blocks writes and deletion while loading it, and attempts to remove it after unloading. Both modules apply the frame rate limit once at launch.
+
 The build uses the system Universal C Runtime (UCRT) and statically links the C++ standard library and compiler runtime. The application and offline tests link against the same `settings.lib`. The library is only needed at build time.
 
 ### Offline tests
 
-Run `build.cmd test` to compile the UI, resources and [offline tests](../tests/offline_test.cpp) into `build/tests/`. This command skips the application executable, game DLLs and release ZIP. If the source has not changed, run `build\tests\offline.exe` directly to repeat the tests.
+Run `build.cmd test` to compile the UI, resources and [offline tests](../tests/offline_test.cpp) into `build/tests/`. This command skips the application executable, the game DLL and release ZIP. If the source has not changed, run `build\tests\offline.exe` directly to repeat the tests.
 
 Tests are grouped by feature and use temporary installations, a private registry hive and a temporary shortcut directory. UI checks cover keyboard navigation, region and language switching, frame rate input and canceling changes. To inspect hover colors, focus indicators or layout at different display scales, run an existing build with `HoYoFPSUnlocker.exe -test.debug`.
 
@@ -39,7 +41,7 @@ Tests are grouped by feature and use temporary installations, a private registry
 | Directory | Purpose |
 | --- | --- |
 | `build/obj/` | Compiler and linker output |
-| `build/package/` | Current executable, DLLs, default configuration and batch script |
+| `build/package/` | Current executable, default configuration and batch script |
 | `build/tests/` | Offline test executable, intermediate files and temporary fixtures |
 | `build/temp/YYYY-MM-DD/` | Temporary verification scripts, screenshots and isolated test data |
 

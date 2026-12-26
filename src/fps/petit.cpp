@@ -1,7 +1,7 @@
 #include "../core/common.h"
 #include <tlhelp32.h>
 #include <vector>
-// PetitPlanet_fps_unlock, Service/MemoryService.cs (MIT). The DLL runs in the helper.
+// PetitPlanet_fps_unlock, Service/MemoryService.cs (MIT). Runs in the controller or elevated helper.
 namespace {
 struct Module { uintptr_t base{}; size_t size{}; };
 Module unityPlayer(DWORD pid, const fs::path& folder) {
@@ -55,7 +55,7 @@ uintptr_t locate(HANDLE process,Module mod) {
     return candidate;
 }
 }
-extern "C" __declspec(dllexport) int WINAPI MaintainPetitFPS(DWORD pid,Shared* state,HANDLE owner) {
+int applyPetitFPS(DWORD pid,Shared* state,HANDLE owner) {
     Handle process(OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_VM_READ|PROCESS_VM_WRITE|PROCESS_VM_OPERATION|SYNCHRONIZE,FALSE,pid));
     if (!process) return 2;
     auto path=processPath(process.get());
@@ -64,15 +64,14 @@ extern "C" __declspec(dllexport) int WINAPI MaintainPetitFPS(DWORD pid,Shared* s
     if (!unity.base) return 3;
     auto address=locate(process.get(),unity);
     if (!address) return 3;
-    while (state->active && alive(process.get()) && alive(owner)) {
+    if (state->active && !state->ready && alive(process.get()) && alive(owner)) {
         LONG fps=state->fps,current{};
         if (!validFps(Game::Petit,fps) || !read(process.get(),address,&current,4)) return 4;
         if (current!=fps) {
             SIZE_T written{};
             if (!WriteProcessMemory(process.get(),reinterpret_cast<void*>(address),&fps,4,&written) || written!=4) return 4;
         }
-        if (!state->ready) InterlockedExchange(&state->ready,1);
-        WaitForSingleObject(process.get(),fpsMaintenanceIntervalMs);
+        InterlockedExchange(&state->ready,1);
     }
     return 0;
 }
